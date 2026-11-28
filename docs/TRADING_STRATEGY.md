@@ -1,5 +1,7 @@
 # TRADING STRATEGY
 
+> **STATUS, 2026-11-28.** This is the specification the live moneyline paper book runs, and it is unchanged. Scored against its own registered monitor (§17.4), the book is failing so far: opening-view bets averaged +0.0007 against the close in October (22 bets) and -0.0080 in November (54 bets), where the registered expectation is +0.012 and a month below -0.0002 is a red flag. November sits 2.9 standard errors under the expectation. The record of 171-55 for +14.3 units through November 27 is on favourites priced at 70% on average and, by §13 rule 5, is not what would justify capital. The backtest figures in this file predate the repair of the 2024-25 opening lines and the evening-before pricing described in [STRATEGIES.md](STRATEGIES.md#priced-the-evening-before), and were not rerun.
+
 > **DATA-COVERAGE CAVEAT — READ BEFORE QUOTING ANY NUMBER IN THIS FILE.**
 > The daily NBA injury report, which the model's availability leg depends on,
 > begins **2018-12-17 — mid-way through 2018-19**. Coverage of regular-season

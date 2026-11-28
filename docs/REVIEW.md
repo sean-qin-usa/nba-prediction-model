@@ -2,6 +2,8 @@
 
 Code, data pipeline and the full research register: **github.com/sean-qin-usa/nba-prediction-model**
 
+*Status, 28 November 2026. This review describes the system as of August 2026 and its figures are unchanged. Rerun on today's data (repaired 2024-25 opening lines, model weights learned from earlier seasons only, every game priced on evening-before information), the same strategy returns +12.1% at nine modelled books and +6.6% at the one observed book on 428 bets in 2023-26, against the +16.62% and +10.63% reported below; over 2019-26 it returns +11.5% on 702 bets. The accuracy table is unchanged in substance. Live in 2026-27 the paper book has not beaten the closing line. Current results: README, docs/ENGINE.md, docs/SEASON_2026_27.md.*
+
 ## Strategy
 
 Directional value-taking against the opening point spread in NBA regular-season games. A market-blind margin model prices every listed game; its disagreement with the opening spread is then spent, at about a third of face value, as a correction *to* the opening spread. The architecture and its transformations are fixed ex ante. Within each walk-forward fold the team ratings, availability probabilities, schedule effects and offset coefficients are estimated exclusively from prior seasons:

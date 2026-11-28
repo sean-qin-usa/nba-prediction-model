@@ -1,5 +1,7 @@
 # Simulation performance — NBA opening-spread relative value (MARKET-OFFSET)
 
+> **STATUS, 2026-11-28.** The figures in this file are as published in August 2026 and have not been recomputed in place. The strategy behind them was rerun on today's data: repaired 2024-25 opening lines, model weights learned from earlier seasons only, and every game priced on evening-before information. For the market-offset arm, 2023-26 falls from +16.62% to +12.13% at nine modelled books (+10.63% to +6.63% at the one observed book, 428 bets against 460), and 2019-26 rises from +9.11% to +11.53% (702 bets against 888), with all seven seasons in profit where three were. Dollar figures, Sharpe ratios and monthly tables below were not rerun. See [OVERVIEW.md](OVERVIEW.md#what-has-changed-since-august).
+
 > **FRAME: 2019-20 onward (`D207`).** Earlier seasons have no injury
 > feed at all, so the availability leg — half the production margin —
 > is empty and they measure a different, crippled model. Excluding them

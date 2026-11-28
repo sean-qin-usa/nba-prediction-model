@@ -4,6 +4,24 @@ The full description of the model, its data limits, the 2019-26 accuracy and bet
 
 A market-anchored NBA sides model and the research record behind it: a decision register that runs to D247, most entries rejections.
 
+## What has changed since August
+
+This page describes the system as it stood in August 2026, and its figures are left as they were published. On November 28 the same strategy was rerun, unchanged, on today's data.
+
+| | As published, August 2026 | Rerun on today's data |
+|---|---|---|
+| 2023-26: bets | 460 | 428 |
+| 2023-26: ROI at the one book actually observed | +10.63% | +6.63% |
+| 2023-26: ROI at nine modelled books (the headline) | +16.62% | +12.13% |
+| 2019-26: ROI at nine modelled books | +9.11% on 888 bets | +11.53% on 702 bets |
+| 2019-26: seasons in profit at one book | 3 of 7 | 7 of 7 |
+
+Three things separate the columns: the 2024-25 opening lines were repaired after a fault in their source feed, the model's pieces are weighted from earlier seasons instead of as designed on 2021-26, and every game is priced on what was known the evening before, when the opener posts. The headline window lost about four points and the full seven seasons gained two, and the strategy now selects different bets in most seasons, which is a reminder of how much a walk-forward selector moves when its inputs do. Every interval still contains zero.
+
+The accuracy table below holds up. On today's data the offset construction still improves on the opening line by 0.0025 in log loss, in six of seven seasons (0.6048 against 0.6073), and the market-blind model alone is still behind the opener (0.6112).
+
+Live, the result so far is weaker than this page expected. The moneyline paper book is 171-55 for +14.3 units through November 27, on favourites priced at 70% on average, but it has not beaten the closing line: its opening-view bets averaged -0.008 against the close in November, where the backtest led us to expect +0.012 and a month below zero was registered as a red flag. The model's log loss trails the market's as well. The [season page](SEASON_2026_27.md) has the record, and the next-steps list at the foot of this page is the August list, of which the first two items have since happened.
+
 The three-page summary is [Model and Strategy Review (PDF)](../nba_model_and_strategy_review.pdf), rendered from [docs/REVIEW.md](REVIEW.md) so the two stay in sync. It covers what the system is, what it returns, and where it is weakest.
 
 ## Overview

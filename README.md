@@ -23,15 +23,15 @@ Every season is scored with weights learned only from the seasons before it, inc
 
 ## This season, 2026-27
 
-Paper bets logged as they happened, through November 25 (269 games played), with no real money staked.
+Paper bets logged as they happened, through November 27 (280 games played), with no real money staked.
 
 | Bet type | Record | Win rate | Units | Per bet | Beat the close by |
 |---|---|---|---|---|---|
 | Totals (since Nov 16) | 4-2 | 66.7% | +1.65 | +0.27 | -0.3 points |
 | Day-before spread (since Nov 16) | 2-4 | 33.3% | -2.25 | -0.38 | +1.0 points |
-| Moneyline (since Oct 21) | 167-52 | 76.3% | +16.42 | +0.07 | none |
+| Moneyline (since Oct 21) | 171-55 | 75.7% | +14.32 | +0.06 | none |
 
-Break-even is 52.4% for totals and spreads and 71.7% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
+Break-even is 52.4% for totals and spreads and 71.8% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
 
 ## Pages
 
@@ -40,8 +40,8 @@ Break-even is 52.4% for totals and spreads and 71.7% for the moneyline book, whi
 | [Betting engine](docs/ENGINE.md) | Every rule combined, each season bet with rules learned from earlier seasons |
 | [Strategies](docs/STRATEGIES.md) | Each rule's results by month and by size of disagreement, with tested explanations |
 | [2026-27 season](docs/SEASON_2026_27.md) | This season out of sample: log loss against the market, every bet type, the live book |
-| [Model overview](docs/OVERVIEW.md) | What the model is, data limits, the 2019-26 record, how to run it |
-| [Three-page review (PDF)](nba_model_and_strategy_review.pdf) | Summary of the system and its limits |
+| [Model overview](docs/OVERVIEW.md) | The system as of August 2026: what the model is, data limits, the 2019-26 record and how it reruns today |
+| [Three-page review (PDF)](nba_model_and_strategy_review.pdf) | August 2026 summary of the system and its limits, with a November status note |
 | [Decision register](docs/DECISIONS.md) | Every decision and rejection, in order |
 | [Limitations](docs/LIMITATIONS.md) | What the results do not show |
 
