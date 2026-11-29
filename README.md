@@ -29,9 +29,9 @@ Paper bets logged as they happened, through November 27 (280 games played), with
 |---|---|---|---|---|---|
 | Totals (since Nov 16) | 4-2 | 66.7% | +1.65 | +0.27 | -0.3 points |
 | Day-before spread (since Nov 16) | 2-4 | 33.3% | -2.25 | -0.38 | +1.0 points |
-| Moneyline (since Oct 21) | 171-55 | 75.7% | +14.32 | +0.06 | -0.35% win probability |
+| Moneyline (since Oct 21) | 171-55 | 75.7% | +14.32 | +0.06 | none |
 
-Break-even is 52.4% for totals and spreads and 71.8% for the moneyline book, which backs favourites. Its line value is measured in win probability: the 153 bets placed before the close were priced 0.35 percentage points worse than the closing line on average, and the other 73 were placed at the close itself. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
+Break-even is 52.4% for totals and spreads and 71.8% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
 
 ## Pages
 
