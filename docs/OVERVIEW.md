@@ -126,6 +126,8 @@ charts/      figures used on the pages
 data/        small fitted files and this season's bet logs
 ```
 
+The research record is in [DECISIONS.md](DECISIONS.md) (the register, through August 2026) and [DECISIONS_ARCHIVE.md](DECISIONS_ARCHIVE.md), with [FAILURES.md](FAILURES.md) grouping what was tried by why it failed; [GATE_POLICY_V2.md](GATE_POLICY_V2.md) sets out how a change was promoted, and [LEAKAGE.md](LEAKAGE.md) and [CONSTANTS.md](CONSTANTS.md) cover look-ahead rules and fixed constants.
+
 The code here is the spread model as it stood in August 2026. The totals model, the betting engine and the live paper views were built during the season and are described on their pages, but their code has not been published here yet. The game database, raw captures and credentials are not included either; the ingest scripts rebuild the database from public sources.
 
 ## Licence & disclaimer
