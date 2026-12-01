@@ -6,7 +6,7 @@ What the results on this site do not show, as of 2026-12-01. The short version i
 
 - **No money has been staked.** Every figure is a simulation on recorded prices or a paper bet logged at the price on screen.
 - **The live record is short and mixed.** Through November 30 the totals view is 6-5 and the day-before spread view 2-4, far too few bets to read either way; they will be judged at 60 and 40 bets, on points of line captured against the close.
-- **The model has not out-forecast the market this season.** Its win probabilities trail the market's at every time of day measured, and the moneyline paper book has a winning record on heavy favourites without beating the closing line, which is the test it was registered to pass.
+- **The model has not out-forecast the market this season.** Over 302 games its win probabilities trail the market's at every time of day, in each of the three periods measured, and the moneyline paper book has a winning record on heavy favourites without beating the closing line, which is the test it was registered to pass. That book lost 5.1 units in the second half of November.
 - **Opening prices were not captured live before November 16.** Results for the first four weeks of the season are replays against recorded openers, and the stated opener was seldom still on screen when the price poller first looked.
 
 ## How much the backtests can be trusted
