@@ -40,9 +40,9 @@ Break-even is 52.4% for totals and spreads and 71.6% for the moneyline book, whi
 | [Betting engine](docs/ENGINE.md) | Every rule combined, each season bet with rules learned from earlier seasons |
 | [Strategies](docs/STRATEGIES.md) | Each rule's results by month and by size of disagreement, with tested explanations |
 | [2026-27 season](docs/SEASON_2026_27.md) | This season out of sample: log loss against the market, every bet type, the live book |
-| [Model overview](docs/OVERVIEW.md) | The system as of August 2026: what the model is, data limits, the 2019-26 record and how it reruns today |
-| [Three-page review (PDF)](nba_model_and_strategy_review.pdf) | August 2026 summary of the system and its limits, with a November status note |
-| [Decision register](docs/DECISIONS.md) | Every decision and rejection, in order |
+| [Model overview](docs/OVERVIEW.md) | What the spread model is, its data limits, its accuracy against the market and its walk-forward backtest |
+| [Three-page review (PDF)](nba_model_and_strategy_review.pdf) | The spread model and its backtest in three pages |
+| [Decision register](docs/DECISIONS.md) | Decisions and rejections in order, through August 2026 |
 | [Limitations](docs/LIMITATIONS.md) | What the results do not show |
 
 ## Status

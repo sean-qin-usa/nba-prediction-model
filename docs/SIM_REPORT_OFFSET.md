@@ -1,179 +1,118 @@
-# Simulation performance — NBA opening-spread relative value (MARKET-OFFSET)
+# Backtest: betting the corrected line at the opener
 
-> **STATUS, 2026-11-28.** The figures in this file are as published in August 2026 and have not been recomputed in place. The strategy behind them was rerun on today's data: repaired 2024-25 opening lines, model weights learned from earlier seasons only, and every game priced on evening-before information. For the market-offset arm, 2023-26 falls from +16.62% to +12.13% at nine modelled books (+10.63% to +6.63% at the one observed book, 428 bets against 460), and 2019-26 rises from +9.11% to +11.53% (702 bets against 888), with all seven seasons in profit where three were. Dollar figures, Sharpe ratios and monthly tables below were not rerun. See [OVERVIEW.md](OVERVIEW.md#what-has-changed-since-august).
+This is the market-offset arm of the walk-forward spread backtest, and its companion, [SIM_REPORT.md](SIM_REPORT.md), runs the market-blind arm through the same machinery on the same games. Every figure on this page was recomputed on 2026-12-01 from the data behind the [engine](ENGINE.md) and [strategies](STRATEGIES.md) pages, so the two sets of results now describe one model: opening lines repaired for 2024-25, the model's pieces weighted from earlier seasons only, and every game priced on what was known the evening before, when the opener posts.
 
-> **FRAME: 2019-20 onward (`D207`).** Earlier seasons have no injury
-> feed at all, so the availability leg — half the production margin —
-> is empty and they measure a different, crippled model. Excluding them
-> RAISED the headline, which is why it was done on principle first.
->
-> **DATA-COVERAGE CAVEAT.** The daily NBA injury report, which the availability
-> leg depends on, begins **2018-12-17**. Only **2019-20 → 2025-26** is fully
-> covered. A genuine multi-book panel at the open exists for **2023-24 only**
-> (7.74 books/game; 2024-25 and 2025-26 observe 1.00 and 1.03). Figures spanning
-> earlier seasons blend two different models. (`D186`, `D199`)
+## The strategy
 
-This is the **market-offset** arm. Its companion is
-[`SIM_REPORT.md`](SIM_REPORT.md), the market-blind arm, on identical machinery
-and identical games. Read them together — the difference between them is the
-result.
-
-## Strategy
-
-Identical to the market-blind arm in every respect except what it forecasts.
-Rather than pricing a game independently and comparing to the line, it takes the
-**opening line as the prior** and forecasts the line's error:
+The market-blind model prices each game without seeing a line. Its disagreement with the opening spread is then spent at about a third of face value, as a correction to that spread:
 
 ```
-m_final = open_margin + f(x)
+corrected line = opening line + f(model − opener, rest difference, size of the spread)
 ```
 
-`f` is a ridge shrunk hard toward zero — toward "the opener is right" — on three
-features knowable at the open: the market-blind model's disagreement with the
-opener, rest differential, and |open_margin|. **Fitted walk-forward**: the
-margins used on season k+1 come from a fit on seasons 1..k only.
+The correction is a ridge regression shrunk hard toward "the opener is right", refitted each season on earlier seasons only; the weight on the model's disagreement is about 0.36, and the corrected line sits 0.85 points from the opener on average where the model itself sits 2.29 points away.
 
-The fitted edge coefficient is **0.33–0.37 in every fold**, so the construction
-spends the market-blind model's disagreement at about a third of face value. Mean
-disagreement with the opener falls from **2.085 to 0.960 points**.
+A bet is one unit at −110 on the side the corrected line favours, placed at the opener and held to the final score. How far the corrected line must be from the opener, which sides qualify and which part of the season is played are chosen before each season from a fixed menu of 600 configurations, using earlier seasons only, and nothing is refitted on the season being scored. The spread rule on the strategies page uses the same corrected line with a fixed 2-point threshold (56.3% on 814 bets over 2012-26); this page is the version in which the threshold is chosen afresh each year.
 
-Everything else is unchanged: one side of one game at −110, entered at the open,
-held to settlement, flat 1 unit, no hedge, no exit, no calendar filter.
+## Results, 2019-26
 
-## Headline results
+Seven seasons, 702 bets. Dollar figures assume a flat $10,000 a bet and the best price among nine books; only 2023-24 has several books actually observed at the open, so the one-book column further down is the one that was really available.
 
-Flat $10,000 per bet, stated not implied.
-
-| window | days | net PnL | PnL/day | Sharpe (ann.) | win days | max drawdown | trades/day | edge (bps) |
+| Window | Betting days | Net | Per day | Sharpe | Winning days | Largest drawdown | Bets a day | Return per dollar staked |
 |---|---|---|---|---|---|---|---|---|
-| First half (2019-20 – 2021-22) | 224 | −$30,637 | −$137 | −0.1 | 45% | −$240,301 | 1.5 | −94 |
-| Second half (2022-23 – 2025-26) | 341 | $839,972 | $2,463 | **2.0** | 58% | −$97,948 | 1.7 | 1,492 |
-| **Full window (2019-26)** | **565** | **$809,335** | **$1,432** | **1.1** | **53%** | **−$240,301** | **1.6** | **911** |
+| 2019-20 to 2021-22 | 148 | $264,177 | $1,785 | 1.2 | 55% | −$56,387 | 1.3 | +13.9% |
+| 2022-23 to 2025-26 | 194 | $544,889 | $2,809 | 1.3 | 52% | −$102,840 | 2.6 | +10.6% |
+| **All seven seasons** | **342** | **$809,066** | **$2,366** | **1.2** | **53%** | **−$102,840** | **2.1** | **+11.5%** |
 
 ![equity](../charts/sim_report_equity_offset.png)
 
-**Against the market-blind arm on the same seven seasons:** net $809,335 against
-$490,095, Sharpe 1.1 against 0.6, win days 53% against 50%, edge 911 bps against
-474 — at a *shallower* max drawdown (−$240,301 against −$316,647).
+Sharpe is annualised on the days the strategy actually bets, about 49 a season, and not on 252.
 
-**The split is stark and must be read.** The first three seasons lose money at
-Sharpe −0.1; the last four make $839,972 at Sharpe 2.0. That recent block is also
-the block the architecture was developed on.
+## By season
 
-## The number that decides it, and it is not significant
+| Season | Bets | Return, one book | Return, nine books | Net at $10,000 a bet | Sharpe | Winning days |
+|---|---|---|---|---|---|---|
+| 2019-20 | 53 | +9.9% | +11.9% | $63,261 | 0.9 | 57% |
+| 2020-21 | 80 | +11.0% | +12.8% | $102,059 | 1.2 | 54% |
+| 2021-22 | 57 | +15.6% | +17.3% | $98,857 | 1.5 | 55% |
+| 2022-23 | 84 | +2.3% | +3.0% | $25,537 | 0.3 | 45% |
+| 2023-24 | 144 | +0.8% | +5.9% | $85,248 | 0.8 | 48% |
+| 2024-25 | 168 | +8.0% | +14.0% | $234,776 | 1.8 | 51% |
+| 2025-26 | 116 | +11.9% | +17.2% | $199,328 | 2.2 | 63% |
+| **All** | **702** | **+7.6%** | **+11.5%** | **$809,066** | **1.2** | **53%** |
 
-| | market-blind | **market-offset** |
+All seven seasons are profitable at one book and at nine, and no season supplies more than 29% of the total. Averaging the seasons equally gives +11.7% with a 95% interval of +6.7% to +16.8% at nine books, and +8.5% with an interval of +3.6% to +13.4% at one.
+
+## How far to trust that interval
+
+It excludes zero, which no earlier version of this backtest did, and three things argue against leaning on it.
+
+The first is that the same backtest gave a different answer on each state of the data it was run on in November, as the table shows, and the interval contained zero on three of the five.
+
+| Data | Bets | Return, one book | Return, nine books | Seasons in profit | 95% interval, nine books |
+|---|---|---|---|---|---|
+| As first published | 888 | +5.2% | +9.1% | 5 of 7 | −2.8% to +16.1% |
+| 2024-25 openers repaired | 867 | +4.9% | +8.7% | 5 of 7 | −1.7% to +15.6% |
+| Availability feed rebuilt | 771 | +3.3% | +5.8% | 4 of 7 | −5.4% to +18.0% |
+| Pieces weighted from earlier seasons | 974 | +8.9% | +12.4% | 7 of 7 | +5.6% to +18.9% |
+| Priced the evening before (this page) | 702 | +7.6% | +11.5% | 7 of 7 | +6.7% to +16.8% |
+
+The selection procedure picks different bets each time its inputs move, so a result that swings between +5.8% and +12.4% over five honest versions of the same data is not pinned down to the width its own interval suggests.
+
+The second is that seven seasons is a small sample for an interval built on season averages. The third is that the pieces of the model were chosen with 2021-26 in view, even though their weights are now learned only from earlier seasons, so 2026-27 remains the first season the whole design has not seen. The live record so far is on the [season page](SEASON_2026_27.md), and it is too short to confirm or contradict the backtest.
+
+## What line shopping adds
+
+The same 702 bets, priced at the best of one to nine books.
+
+| Books | Return | Units |
 |---|---|---|
-| pooled ROI (n-weighted) | +4.74% | **+9.11%** |
-| cumulative | +49.0u | **+80.9u** |
-| season-clustered mean | +3.14% | **+6.67%** |
-| **95% CI (K=7)** | [−5.79, +12.07] | **[−2.75, +16.08]** |
-| verdict | contains zero | **contains zero** |
-| seasons profitable | 4/7 | **5/7** |
+| 1, as observed | +7.6% | +53.3 |
+| 2 | +9.0% | +63.1 |
+| 5 | +10.6% | +74.4 |
+| 9 | +11.5% | +80.9 |
+| 9, with a charge for prices far from the next book | +9.9% | +69.8 |
 
-**Both intervals contain zero.** The offset arm is better on every point estimate
-and closer to clearing zero, but seven seasons is the price of an honest frame
-and it is not enough to resolve an effect this size.
+About two thirds of the nine-book return is already there at a single book. The multi-book rows are modelled from one observed book in every season but 2023-24, which had 7.7 books a game at the open, so they describe a capability the project has not demonstrated.
 
-> **A correction made while writing this file.** An earlier draft reported the
-> offset interval as **[+1.43, +13.71] — excluding zero** — and would have
-> claimed the first statistically significant trading result in the project. That
-> was wrong. The interval had been centred on the **n-weighted pooled** ROI while
-> taking its standard deviation from the **unweighted** per-season ROIs. Those
-> are different quantities, and mixing them shifted the interval away from zero.
-> Centred consistently (`oc.cluster_mean_t`, which is what `GATE_POLICY_V2` and
-> the production pipeline use), the interval is **[−0.62, +11.66]** and contains
-> zero. The production pipeline had been reporting the correct figure all along;
-> the report generator was the thing that was wrong.
+## The last three seasons
 
-## Per-season attribution (2019-26)
+This page used to lead with 2023-26, the most recent three seasons and among those the model was designed on. On today's data that window returns +6.6% at one book and +12.1% at nine on 428 bets, with season returns of +5.9%, +14.0% and +17.2% at nine books and an interval, on three seasons, of −2.1% to +26.8%. It is reported here for continuity and is no longer the headline, because a three-season window chosen after the fact overstates what the strategy earns.
 
-| season | net PnL | Sharpe (ann.) | win days | edge (bps) |
+## Against the market-blind arm
+
+| | Market-blind | Corrected line |
+|---|---|---|
+| 2019-26, nine books | +10.1% on 801 bets | +11.5% on 702 bets |
+| 2019-26, one book | +7.2% | +7.6% |
+| Seasons in profit | 5 of 7 | 7 of 7 |
+| 95% interval, nine books | −0.5% to +18.5% | +6.7% to +16.8% |
+| Largest drawdown, day by day | 16.6 units | 10.3 units |
+| 2023-26, nine books | +16.8% on 364 bets | +12.1% on 428 bets |
+
+Over seven seasons the two arms earn about the same and the corrected line earns it more evenly; over the last three the market-blind arm is ahead, which reverses the order this page reported before the rebuild. The arms now overlap much less than they did: they share 172 games, a quarter of this arm's bets, and take the same side on every one, while their daily returns have a correlation of +0.14. A half-and-half blend returned the same 80.7 units over 2019-26 with a quarter less day-to-day variation than either arm alone.
+
+## By month, 2019-26
+
+| Month | Betting days | Net | Per day | Winning days |
 |---|---|---|---|---|
-| 2019-20 | −$42,814 | −0.4 | 40% | −360 |
-| 2020-21 | −$57,089 | −0.6 | 46% | −607 |
-| 2021-22 | $69,266 | 0.6 | 50% | +618 |
-| 2022-23 | $75,542 | 0.9 | 50% | +733 |
-| 2023-24 | $211,992 | 1.9 | 57% | +1,377 |
-| **2024-25** | **$503,966** | **3.8** | **65%** | **+2,400** |
-| 2025-26 | $48,472 | 0.5 | 56% | +505 |
-| **ALL** | **$809,335** | **1.1** | **53%** | **+911** |
+| October | 16 | $109,261 | $6,829 | 62% |
+| November | 28 | $6,642 | $237 | 54% |
+| December | 28 | −$27,648 | −$987 | 46% |
+| January | 37 | $50,553 | $1,366 | 54% |
+| February | 48 | $67,013 | $1,396 | 52% |
+| March | 121 | $433,043 | $3,579 | 53% |
+| April | 49 | $150,508 | $3,072 | 53% |
 
-Season ROI dispersion **10.18pp**, min −6.07%, max +24.00%. **2024-25 alone is
-$503,966 of $809,335 — 62%.** That is the season `D193` identified as having the
-worst openers of the frame, which is precisely the condition an opener-anchored
-strategy should exploit — and precisely why the result is not evenly earned.
+The 15 betting days in May, July and August belong to the rescheduled 2019-20 and 2020-21 seasons and add $19,692. March carries a third of the days because the procedure chose late-season configurations in each of the last three seasons, and a month table from so few seasons is not a reason to skip any month.
 
-## The measured-panel window, 2023-26
+## Before 2019
 
-The only seasons with real multi-book prices at the open. Trained on all prior
-history, scored here:
+Run over 2012-26 the arm returns +10.4% at nine books on 928 bets, with 12 of 14 seasons in profit, but it placed only 226 bets in the seven seasons before 2019-20, two of them in 2012-13. Daily injury reports begin on 2018-12-17, and before that date the model's availability input is rebuilt from box scores, so those seasons are context for the seven above and not part of the headline.
 
-| tier | market-blind | **market-offset** | delta |
-|---|---|---|---|
-| k=1 raw | +4.44% / +23.6u | **+10.63% / +48.9u** | +6.19 |
-| k=5 raw | +8.90% / +47.3u | **+15.31% / +70.4u** | +6.41 |
-| k=9 raw | +10.21% / +54.3u | **+16.62% / +76.4u** | +6.40 |
-| k=9 +haircut | +7.87% / +41.9u | **+14.36% / +66.0u** | +6.48 |
+## Caveats
 
-**+6.4 ROI points at every execution tier including k=1** — the gain is model,
-not shopping.
-
-| | market-blind | **market-offset** |
-|---|---|---|
-| per-season ROI | −0.60 / +22.20 / +6.64 | **+13.77 / +24.00 / +5.05** |
-| positive seasons | 2/3 | **3/3** |
-| best-season share of P&L | 84% | **66%** |
-| 95% CI (K=3) | [−18.73, +39.16] | **[−6.95, +40.18]** |
-| bets placed | 532 | **460** |
-
-*Best-season share* is the fraction of the window's P&L contributed by its single
-best season. At K=3 no interval separates "an edge" from "one lucky season", but
-concentration reads on it directly: **84% means the other two seasons produced
-16% between them.** The offset arm is less concentrated, positive in all three,
-and bets *less*.
-
-## Execution ladder
-
-Reported on the 14-season frame because that is what `wf_equity` emits natively.
-**These are reference figures only** — the primary result is the 2019-26 block
-above. The ladder's shape (monotone in k) is the transferable part.
-
-| tier | ROI | cum | 95% CI |
-|---|---|---|---|
-| k=1 raw | +4.55% | +73.1u | [−2.97, +8.44] |
-| k=5 raw | +6.86% | +110.4u | [−1.17, +10.89] |
-| **k=9 raw (14-season, for reference only)** | +7.57% | +121.8u | [−0.62, +11.66] |
-| k=9 +haircut | +6.77% | +108.8u | [−1.13, +10.80] |
-| exchange c=2% | +8.37% | +134.6u | **[+0.59, +12.40]** |
-
-The exchange row is the only interval excluding zero, and it is **arithmetic** —
-we hold no exchange data. It reprices executed-elsewhere bets under an assumed
-commission and should not be read as a measurement.
-
-## Why the two arms cannot ship as a portfolio
-
-They are **nested, not independent** (`D205`). On 2023-26 they share **297
-games** — 65% of the offset arm's bets — and on every one they take the **same
-side** (per-bet P&L correlation **+1.000**). Daily return correlation **+0.573**.
-
-| arm | ROI | daily sd | return per unit risk |
-|---|---|---|---|
-| market-blind | +10.21% | 1.188 | 8.6 |
-| 50/50 blend | +13.18% | 1.012 | 13.0 |
-| **market-offset alone** | **+16.62%** | 1.093 | **15.2** |
-
-A 50/50 portfolio buys **−7.4% volatility for −20.7% return** — strictly worse
-risk-adjusted than the offset arm alone. But **both must run anyway**: the blind
-model is the offset model's dominant input, it is the degraded-mode fallback if
-the odds feed dies (it has died once already), and it is the live control that
-2026-27 needs to resolve the 6.4-point difference.
-
-## Notes and caveats
-
-- Simulated on recorded prices. **No capital has been deployed.**
-- The architecture was developed on 2021-26 data. **2026-27 is the first
-  genuinely prospective test**, for this arm as much as the other.
-- Multi-book execution is largely counterfactual outside 2023-24.
-- Sharpe is annualised on realised session count (~70/season here), not √252.
-- Neither arm is the production default. Promoting either is a re-certification.
+- These are simulated bets on recorded opening prices, and no money has been staked on this strategy.
+- No account limits, voided bets or price moves caused by the bets themselves are modelled.
+- Opening lines come from one archive through January 2023 and from two others after it, with no season in which they overlap, and spreads for the second half of 2022-23 come from a fourth source.
+- The corrected line improves on the opener's forecast only slightly (the [overview](OVERVIEW.md#forecast-accuracy) has the table), so the return here comes from selecting a few hundred games, and a selection of that size can look good by chance.

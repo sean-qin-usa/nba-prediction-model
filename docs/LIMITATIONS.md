@@ -1,87 +1,41 @@
-# Limitations & caveats (read before trusting any number)
+# Limitations
 
-> **DATA-COVERAGE CAVEAT — READ BEFORE QUOTING ANY NUMBER IN THIS FILE.**
-> The daily NBA injury report, which the model's availability leg depends on,
-> begins **2018-12-17 — mid-way through 2018-19**. Coverage of regular-season
-> game dates is **0% before that, 63.7% in 2018-19, and 95–100% from 2019-20
-> onward**. Only **2019-20 → 2025-26 (7 seasons)** is fully covered, and that is
-> the only frame in which the model runs as designed. Earlier seasons score a
-> *crippled variant* whose availability leg is fed inputs it was never meant to
-> have. Any figure here spanning seasons before 2019-20 — including every
-> 14-season and 19-season figure — blends two different models and should be
-> read as historical context, not as a description of the shipped system.
-> (`D186`)
+What the results on this site do not show, as of 2026-12-01. The short version is that nothing here has been bet with real money, the backtests rest on a model whose design has not yet faced a season it did not see, and the live season so far has not confirmed them.
 
-Consolidated list of what is NOT yet true, what the current numbers do and don't
-mean, and where the known weaknesses are. Cross-refs: COMPLEXITY, LEAKAGE,
-DATA_QUALITY, PRIORS, SIGNALS, GAME_MODEL_SCOPE.
+## Nothing is live
 
-## Status honesty
-- **No production model exists.** The possession engine is a v0 skeleton and the
-  Bayesian fit currently covers only the shooting dimensions. The system can
-  simulate a game and score itself, but it is not yet a trustworthy forecaster.
-- **FIRST BACKTEST FAILED (expected).** On 1110 walk-forward 2025-26 games the v0
-  engine scored log loss 0.6925 — a coin flip — LOSING to the home base-rate
-  (0.6882) and badly to a simple Elo (0.6182) on the same games. Team-strength
-  signal is real and Elo grabs it; the bottom-up engine currently captures none
-  of it (win probs collapse to ~0.5). Root causes: rates composed from RAW,
-  opponent-UNadjusted trailing box stats; shooting-only; over-shrunk team defense
-  so teams barely differ; no RAPM/pace. This is I.5 internal-validity failing on
-  a SKELETON — not a verdict on the full model. Fix = opponent-adjusted full fit
-  (RAPM defense + pace + TOV/reb), then re-test vs Elo. Do not paper over it by
-  tuning shrinkage on partial data.
-- **All current model numbers are on a PARTIAL, SINGLE season (2025-26).** The
-  backfill is still running (~500-600/1361 games as of 2026-07-27). Team/player
-  estimates on 3-15 games are noisy; projections are pipeline smoke tests, not
-  verdicts.
+- **No money has been staked.** Every figure is a simulation on recorded prices or a paper bet logged at the price on screen.
+- **The live record is short and mixed.** Through November 30 the totals view is 6-5 and the day-before spread view 2-4, far too few bets to read either way; they will be judged at 60 and 40 bets, on points of line captured against the close.
+- **The model has not out-forecast the market this season.** Its win probabilities trail the market's at every time of day measured, and the moneyline paper book has a winning record on heavy favourites without beating the closing line, which is the test it was registered to pass.
+- **Opening prices were not captured live before November 16.** Results for the first four weeks of the season are replays against recorded openers, and the stated opener was seldom still on screen when the price poller first looked.
 
-## Data coverage
-- **No market odds for 2025-26 games.** SBR historical ends 2022-23; the live
-  Odds-API logger has been in the offseason with nothing to capture. So the
-  engine cannot yet be scored against the market or a well-calibrated Elo on
-  current games — only against naive baselines (coin flip, home base-rate).
-- **Market/Elo baselines (0.589 / 0.617) were measured on 2007-2023 SBR data**,
-  a different game set than the model is currently fit on. Not a controlled
-  head-to-head yet.
-- **Odds free-tier ($0) coverage gap 2023-24 & 2024-25** (SBR stopped, others
-  blocked). See PAID_OPTIONS.md.
-- **Ratings snapshots are current-only.** DARKO/2K are today's snapshots →
-  FORWARD-ONLY, not usable as backtest priors for past seasons (would leak).
-  Historical rating snapshots not yet collected. See LEAKAGE.md.
-- **Injury reports: none in offseason.** The minutes model (II.4) depends on them
-  and is deliberately deferred until October data exists.
+## How much the backtests can be trusted
 
-## Model scope not yet built
-- **Defense is team-level only.** The engine applies the defending TEAM's
-  suppression to shots (incl. 3PT), but individual "who guards the shooter"
-  matchup weights (II.3.4 `Σ wᵢⱼ·defender`) need fitted individual defensive
-  skill (from the RAPM/stint term) + tracking defended-FG% (v1.5). Not in yet.
-- **Fit covers shooting only.** Turnover, rebounding, foul-draw, and the
-  identification-critical stint-margin (RAPM) likelihood are not yet fit.
-- **Engine v0 known miscalibration:** simulated game-to-game variance is too high
-  (margin SD ~22 vs real ~13) because pace is modeled as Poisson (over-dispersed)
-  and the two teams' paces are independent. Fix with the clock model (II.3.7).
-- **Timeouts, momentum, clutch/score-state behavior, coach in-game adjustments**
-  are out of v1 scope (GAME_MODEL_SCOPE.md).
-- **No age curves, no rookie college-translation priors, no play-type (Synergy)
-  tendencies, no tracking/shot-quality layer** yet (all v1.5).
+- **The model's design is not out of sample.** Its pieces were chosen with 2021-26 in view. Their weights, and every rule in the engine, are learned from earlier seasons only, but 2026-27 is the first season the whole design has not seen.
+- **Results moved each time the data was repaired.** In November 2026 the backtests were rebuilt five times: for faulty 2024-25 opening lines, a rebuilt availability feed, weights learned walk-forward, a fault that had skipped the older games of three renamed franchises, and pricing on evening-before information. The engine's median season went from +65% to +53% on the last of those alone, and the walk-forward spread backtest ranged from +5.8% to +12.4% across the five versions.
+- **The engine has losing seasons and deep drawdowns.** It lost 15.9% in 2017-18, and its largest drawdown at quarter Kelly is 36%.
+- **The largest seasons are volume, not skill.** 2023-24 and 2024-25 compound to +154% and +332% because the engine placed nearly twice as many bets in them; per unit staked they earned about what earlier seasons did.
+- **Much of the extra totals volume has not paid.** The rise in totals bets since 2023 comes mostly from one input that tracks league-wide scoring drift, and the bets that qualify only because of it won 49.6% in 2023-26.
+- **Totals at a 2 to 3 point gap are break-even.** They win 52.2% of 1,535 bets, against a break-even of 52.4%; the edge in the backtest sits at 3 points and above (61.5% of 522).
+- **Some findings did not repeat on fresh data** and should not be used: a mid-season window for totals, the idea that the totals edge holds only while the line stays within a point of the opener, and the first two weeks of the day-before spread view, which went 7-2 on the dates it was designed on and 4-8 after.
+- **The engine's month and side inputs have no fresh sample.** Its forecast is no more accurate with them than without (log loss 0.68822 against 0.68821).
 
-## Methodological caveats
-- **β trust weights are attenuated** by the small outcome sample; they will grow
-  and stabilize with the full backfill. The FT-highest-β result is a valid
-  ordering check, not a final magnitude.
-- **Era comparability:** cross-era pooling of results/ratings is biased (rule
-  regimes, pace, 3PT era); must use season/regime fixed effects + recency
-  weighting before any multi-season fit. Not enforced in code yet (moot while
-  single-season). See DATA_QUALITY.md.
-- **Team defensive factor is EB-shrunk but crude** (opponent FG% vs league); it is
-  a stand-in until real defensive skills are fit.
-- **Every future feature must pass the walk-forward ablation gate** before it
-  enters the model (COMPLEXITY.md). Nothing here is exempt.
+## Data
 
-## Infra / ops
-- **Runs on Sean's workstation, not a VPS.** Home-box downtime = capture holes
-  once the season starts. The backfill has already been killed once mid-run
-  (resumable via cache, but a reminder uptime isn't guaranteed).
-- **numpyro is CPU-only** here (no CUDA jaxlib for the RTX 2070); fine for current
-  model sizes, may bound the full possession-level MCMC (v2).
+- **Injury reports begin on 2018-12-17.** Before that date, who was expected to play is rebuilt from box scores, and reports after it are dated by day and not by hour.
+- **Opening lines come from different sources in different years**, with no season in which they overlap: one archive through January 2023 and two others from 2023-24.
+- **Half of 2022-23 is thin.** Totals have no opening lines after 2023-01-16, and spreads for the rest of that season come from a fourth source whose lines sit further from the model.
+- **Several books at the open were observed in one season only**, 2023-24. Figures at "nine books" are modelled from a single book elsewhere.
+- **Player ratings are restated by their provider**, so historical ratings may carry hindsight.
+
+## Execution
+
+- **Backtests assume the opener can be bet.** Opening lines move within minutes: replayed over this season to November 25, the totals rule is 30-18 at the stated opener and 9-8 at the first price actually seen.
+- **Every bet is priced at −110**, with no account limits, voided bets or price impact.
+- **Kelly sizing assumes the win probabilities are right.** If the true edge is smaller than the backtest's, quarter Kelly is too large a stake.
+
+## Operations
+
+- **The live coefficients are frozen for the season.** They were fitted before the opening-line repair and before the change to evening-before pricing, and by the project's own rule they are not refitted mid-season, so the live views run a slightly older fit than the backtests describe.
+- **Everything runs on one workstation.** Downtime leaves holes in the price capture, and one data source has a nightly gap.
+- **The published code is the August 2026 spread model.** The totals model, the engine and the live views are described on their pages, but their code is not in this repository yet.

@@ -1,259 +1,132 @@
-# Model overview and the 2019-26 record
+# Model overview
 
-The full description of the model, its data limits, the 2019-26 accuracy and betting record, and how to run it. This was the project README until 2026-11-17. Results for the current season and the betting strategies have their own pages: [SEASON_2026_27.md](SEASON_2026_27.md), [STRATEGIES.md](STRATEGIES.md), [ENGINE.md](ENGINE.md).
+What the spread model is, what data it rests on, how accurate it is against the market, and what its walk-forward betting backtest returns. Every figure on this page was recomputed on 2026-12-01 from the same data as the [engine](ENGINE.md) and [strategies](STRATEGIES.md) pages; those two pages cover the betting rules now in use, including totals, and the [season page](SEASON_2026_27.md) has the live record.
 
-A market-anchored NBA sides model and the research record behind it: a decision register that runs to D247, most entries rejections.
+## The model in brief
 
-## What has changed since August
+A market-blind model forecasts the home team's margin in every regular-season game from five pieces, and never sees a betting line.
 
-This page describes the system as it stood in August 2026, and its figures are left as they were published. On November 28 the same strategy was rerun, unchanged, on today's data.
-
-| | As published, August 2026 | Rerun on today's data |
+| Piece | What it is | How it is fitted |
 |---|---|---|
-| 2023-26: bets | 460 | 428 |
-| 2023-26: ROI at the one book actually observed | +10.63% | +6.63% |
-| 2023-26: ROI at nine modelled books (the headline) | +16.62% | +12.13% |
-| 2019-26: ROI at nine modelled books | +9.11% on 888 bets | +11.53% on 702 bets |
-| 2019-26: seasons in profit at one book | 3 of 7 | 7 of 7 |
+| Four factors | Opponent-adjusted team ratings on shooting, turnovers, offensive rebounding and free-throw rate | One ridge regression per factor, mapped to points |
+| Who is playing | Each available player's rating (DARKO) times his recent minutes, weighted by the chance he plays | Injury reports as they stood before the opener; rebuilt from box scores before 2018-12-17 |
+| Schedule | Home edge and back-to-backs, by team | Shrunk toward league averages |
+| Late season | Teams with nothing left to play for, after game 55 | Zero before that point |
+| Absences | A small adjustment per expected absence | One coefficient |
 
-Three things separate the columns: the 2024-25 opening lines were repaired after a fault in their source feed, the model's pieces are weighted from earlier seasons instead of as designed on 2021-26, and every game is priced on what was known the evening before, when the opener posts. The headline window lost about four points and the full seven seasons gained two, and the strategy now selects different bets in most seasons, which is a reminder of how much a walk-forward selector moves when its inputs do. Every interval still contains zero.
+The pieces are added with an intercept and one multiplier each, and those multipliers are learned from earlier seasons only. For 2025-26 they were 0.67 on four factors, 1.14 on who is playing, 0.96 on schedule, 0.98 on the late-season term and 0.76 on absences.
 
-The accuracy table below holds up. On today's data the offset construction still improves on the opening line by 0.0025 in log loss, in six of seven seasons (0.6048 against 0.6073), and the market-blind model alone is still behind the opener (0.6112).
-
-Live, the result so far is weaker than this page expected. The moneyline paper book is 171-55 for +14.3 units through November 27, on favourites priced at 70% on average, but it has not beaten the closing line: its opening-view bets averaged -0.008 against the close in November, where the backtest led us to expect +0.012 and a month below zero was registered as a red flag. The model's log loss trails the market's as well. The [season page](SEASON_2026_27.md) has the record, and the next-steps list at the foot of this page is the August list, of which the first two items have since happened.
-
-The three-page summary is [Model and Strategy Review (PDF)](../nba_model_and_strategy_review.pdf), rendered from [docs/REVIEW.md](REVIEW.md) so the two stay in sync. It covers what the system is, what it returns, and where it is weakest.
-
-## Overview
-
-A market-blind margin model prices every regular-season game. Its disagreement with the opening line is then spent, at about a third of face value, as a correction to that line:
+The model's disagreement with the opening spread is then spent at about a third of face value, as a correction to that spread:
 
 ```
-m_offset = m_open + f( m_blind − m_open ,  rest differential ,  |m_open| )
+corrected line = opening line + f(model − opener, rest difference, size of the spread)
 ```
 
-Written out, the shipped forecast is an ensemble of two numbers: about two-thirds the opening line and one-third the market-blind model, with small adjustments for rest and the size of the spread. Two-thirds of every shipped forecast is therefore the market's own number, which is why it can only improve on the opener by a little, and the one-third weight is where out-of-sample loss is lowest (anywhere from 0.30 to 0.40 is within 5% of the best).
+Two thirds of every corrected line is therefore the market's own number, which is why it can improve on the opener only by a little. The correction is a ridge regression shrunk toward zero, refitted each season on earlier seasons, and the code keeps the two layers apart: the model never receives a price, and with no opener available the correction returns the model's forecast unchanged.
 
-The market-blind model does not beat the opening line on its own, but its disagreement with the line still carries information: shrunk hard toward the market anchor, it improves on the opener in six of seven scored seasons. This asymmetry is the project's central finding and the reason the system is built as a correction rather than a standalone forecast.
+Every backtest on this site prices a game on what was known the evening before it, because that is when the opening line is posted.
 
-The offset layer and the soft-availability leg were promoted to production only after clearing pre-registered, season-clustered gates against the incumbent (`D202`, `D224`).
-
-## Data coverage before 2019 is severely limited
-
-The model has four inputs. One of them, the daily NBA injury report that the availability leg is built on, did not exist before 2018-12-17.
+## Data limits
 
 ![data coverage](../charts/data_coverage.png)
 
-| | |
-|---|---|
-| Seasons with zero injury-report coverage | 11 (2007-08 … 2017-18) |
-| First season with partial coverage | 2018-19, at 63.7% |
-| First fully covered season | 2019-20 |
-| Fully covered seasons available | 7 (2019-20 → 2025-26) |
-| Seasons with a measured multi-book price at the open | 1 (2023-24) |
+- **Injury reports begin on 2018-12-17.** Before that date the "who is playing" piece runs on a feed rebuilt from box scores, so 2019-20 to 2025-26 is the only frame in which the model runs as designed, and seven seasons is a short record for anything measured season by season.
+- **Opening lines come from different sources in different years**: one archive through January 2023, two others from 2023-24, and no season in which they overlap. Spreads for the second half of 2022-23 come from a fourth source, and totals have no opening lines at all for that half-season.
+- **Several books at the open were observed in one season only**, 2023-24, at 7.7 books a game. Any figure quoted at "nine books" is modelled from a single observed book in the other seasons.
+- **Player ratings are restated by their provider**, so the historical values used in backtests may carry some hindsight.
 
-Four consequences follow. First, any figure spanning seasons before 2019-20 measures a different, degraded model: availability composition is half the production margin, and before the feed exists that leg runs on inputs it was never designed to have. Second, the defensible evaluation frame is seven seasons, and season-clustered intervals on it are tens of ROI points wide, so essentially everything tested is statistically indistinguishable from noise. Third, the frame is too short to tune on: a null that takes the best of five randomly chosen game subsets buys +2.54 ROI points (`D187`). Fourth, multi-book execution is largely counterfactual: the best-of-nine tier is observed in 2023-24 only (7.74 books/game), while 2024-25 and 2025-26 observe 1.00 and 1.03.
+## Forecast accuracy
 
-Each document in `docs/` repeats this caveat in its header, and numbers quoted from this project should carry their frame with them.
-
-## The two reporting frames
-
-Each frame is defined by what data exists, not by which window scored best.
-
-| | frame | why |
-|---|---|---|
-| Model accuracy | 2019-20 → 2025-26 | the first fully injury-covered season onward |
-| Betting headline | 2023-24 → 2025-26 | the recent execution-study window, with the full seven-season frame reported alongside |
-
-Excluding the pre-2019 seasons raised the betting headline (+9.11% against +7.57% on the 14-season blend), which is why the cut had to be made on principle before the numbers were looked at.
-
-## Prediction power
-
-All four forecasts on identical games, 2019-20 → 2025-26 (n=8,286), each converted to a probability with its own walk-forward scale.
+Four forecasts of the same 8,237 games, 2019-20 to 2025-26, each turned into a win probability with a scale fitted on earlier seasons. Lower is better.
 
 ![log loss by season](../charts/logloss_season_4way.png)
 
-| | opening line | closing line | offset construction | market-blind model |
+| | Opening line | Closing line | Corrected line | Market-blind model |
 |---|---|---|---|---|
-| pooled log loss | 0.6084 | 0.5980 | 0.6059 | 0.6122 |
-| vs the opener | — | −0.0104 | −0.0025 | +0.0038 |
+| Log loss, all games | 0.6073 | 0.5980 | 0.6048 | 0.6112 |
+| Against the opener | — | −0.0093 | −0.0025 | +0.0039 |
 
-The offset construction improves on the opening line in six of the seven scored seasons and recovers 24.1% of the information the market adds between the open and the close. The market-blind model does not improve on the opener; it recovers −36.4%, moving the wrong way.
+| Season | Opening line | Closing line | Corrected line | Market-blind model |
+|---|---|---|---|---|
+| 2019-20 | 0.6102 | 0.6096 | 0.6106 | 0.6220 |
+| 2020-21 | 0.6257 | 0.6174 | 0.6251 | 0.6348 |
+| 2021-22 | 0.6170 | 0.6039 | 0.6142 | 0.6190 |
+| 2022-23 | 0.6326 | 0.6239 | 0.6291 | 0.6331 |
+| 2023-24 | 0.5923 | 0.5825 | 0.5902 | 0.5971 |
+| 2024-25 | 0.5966 | 0.5809 | 0.5905 | 0.5911 |
+| 2025-26 | 0.5800 | 0.5727 | 0.5780 | 0.5867 |
 
-Against the closing line, the market-blind normalized gap `(ll_us − ll_mkt) / (ln2 − ll_mkt)` (the share of the closing line's skill above a coin flip left uncaptured) is 13.59%.
+The corrected line beats the opener in six of the seven seasons and recovers about a quarter of what the market itself learns between the open and the close. The market-blind model on its own is worse than the opener in six of seven. That asymmetry is why the system is built as a correction to the line and not as a forecast that competes with it: the model does not know more than the market, but where the two disagree, the disagreement carries a little information.
 
-![normalized gap by season](../charts/frame_model_2019_26.png)
+This season the corrected line has not beaten the market so far; the [season page](SEASON_2026_27.md) has those numbers.
 
-### The two production gates
+## Betting backtest
 
-| | soft availability (`D202`) | offset construction (`D224`) |
-|---|---|---|
-| season-clustered delta | −0.002265 nats | −0.006378 nats |
-| 95% CI | [−0.0041, −0.0004] | [−0.0106, −0.0021] |
-| t | −3.39 | −3.68 |
-| better in | 5/5 seasons | 6/7 seasons |
-| calibration veto | pass | pass |
-| verdict | SHIP | SHIP |
-
-Both specs were hashed, with minimum detectable effects stated, before any endpoint was scored.
-
-## Betting record
-
-Priced at the opening spread at −110, flat 1 unit, walk-forward selection, best of nine books.
+Both forecasts are bet the same way: one unit at −110 at the opening spread, on the games where the forecast is far enough from the line, with the threshold, sides and part of the season chosen before each season from earlier seasons only.
 
 ![equity](../charts/review_equity.png)
 
-| | market-blind | offset construction |
+| 2019-26 | Market-blind | Corrected line |
 |---|---|---|
-| 2023-26 pooled ROI | +10.21% | +16.62% |
-| cumulative | +54.3u | +76.4u |
-| bets | 532 | 460 |
-| 95% CI (K=3) | [−18.73, +39.16] | [−6.95, +40.18] |
-| positive seasons | 2/3 | 3/3 |
-| best-season share of P&L | 84% | 66% |
-| 2019-26 pooled ROI | +4.74% | +9.11% |
+| Bets | 801 | 702 |
+| Return at one book, as observed | +7.2% | +7.6% |
+| Return at the best of nine books, modelled | +10.1% | +11.5% |
+| Units won at nine books | +80.5 | +80.9 |
+| Seasons in profit | 5 of 7 | 7 of 7 |
+| 95% interval on the season average, nine books | −0.5% to +18.5% | +6.7% to +16.8% |
+| Largest drawdown | 16.6 units | 10.3 units |
 
-Both intervals contain zero. The offset arm is better on every dimension (higher ROI, positive in all three seasons, less concentrated, tighter interval, on fewer bets), but three seasons is a small sample and nothing here is statistically resolved.
+The corrected line's interval excludes zero, and the [backtest page](SIM_REPORT_OFFSET.md#how-far-to-trust-that-interval) explains why that should be read cautiously: the same backtest returned between +5.8% and +12.4% on five successive states of the data in November, the interval contained zero on three of them, and the model's pieces were chosen with 2021-26 in view. The two pages with the full tables are [the corrected line](SIM_REPORT_OFFSET.md) and [the market-blind model](SIM_REPORT.md).
 
-### Execution
-
-The gain comes from the model rather than line shopping; it holds at a single book.
-
-| execution | 2023-26 ROI |
-|---|---|
-| 1 book, observed | +10.63% |
-| 2 books | +12.91% |
-| 5 books | +15.31% |
-| 9 books, the reported tier | +16.62% |
-
-The ladder flattens quickly because 36% of the time two books post the same number, so extra books duplicate rather than add.
-
-## What the model is
-
-```
-margin = 0.5·four_factors + 0.5·availability_composition + schedule_layer + tank_term
-P(home win) = sigmoid(margin / 7.2)
-m_offset = m_open + f(m_blind − m_open, rest_diff, |m_open|)
-```
-
-The architecture and its transformations are fixed ex ante. Within each walk-forward fold the team ratings, availability probabilities, schedule effects and offset coefficients are estimated from prior seasons only.
-
-| component | what it is | how it is fit |
-|---|---|---|
-| Four factors | opponent-adjusted ratings on shooting, turnovers, rebounding, free-throw rate | one L2 ridge solve per factor (`ridge=25`), mapped to points by a fitted linear map |
-| Availability composition | Σ over players of DARKO talent × trailing minutes / 48, each weighted by 1 − P(out) forecast from information available at the open | requires the daily injury report; this is why the frame starts 2019-20 |
-| Schedule layer | home edge, back-to-backs, dead-team flags | walk-forward, EB shrinkage `n/(n+600)`, `team_home_ridge=200`; the only component to survive strict out-of-sample testing on every split tried |
-| Tank term | late-season effort | exactly zero outside its window |
-| Offset layer | the correction applied to the opening line | ridge shrunk hard toward zero; edge coefficient 0.33–0.37 in every fold |
-
-The link scale 7.2 is derived rather than hand-set: matching a logistic to the margin-residual normal gives 7.53 from training residuals alone. [docs/CONSTANTS.md](CONSTANTS.md) separates the constants that are derivable from those that are genuinely free.
-
-Market-blindness is enforced by construction. `nbapred/market/offset.py` takes the blind margin as an argument and cannot reach back into the model that produced it, so the blind model never sees a price. With no opening price available the layer returns the blind margin unchanged; a dead odds feed costs the correction but not the prediction.
+This backtest and the spread rule on the strategies page are two ways of betting the same corrected line. The rule there uses a fixed 2-point threshold and wins 56.3% of 814 bets over 2012-26; the version here re-chooses its threshold every season, which makes it more flexible and also less stable, since it selects different bets whenever its inputs move.
 
 ## Which games are in the model
 
-Every model surface filters on the `002` game-id prefix.
+Every model surface keeps regular-season games only, by game-id prefix.
 
-| prefix | | games | in? |
+| Prefix | Type | Games | In the model |
 |---|---|---|---|
-| `002` | regular season | 35,546 | yes |
-| `004` | playoffs | 2,440 | no |
-| `001` | preseason | 2,019 | no |
-| `003` | All-Star weekend | 83 | no |
-| `005` | play-in | 37 | no |
-| `006` | NBA Cup final | 3 | no; does not count in the standings |
+| `002` | Regular season | 35,827 | Yes |
+| `004` | Playoffs | 2,440 | No |
+| `001` | Preseason | 2,086 | No |
+| `003` | All-Star weekend | 83 | No |
+| `005` | Play-in | 37 | No |
+| `006` | NBA Cup final | 3 | No, since it does not count in the standings |
 
-NBA Cup group-stage games are in, because they do count in the standings. A pre-registered difference-in-differences found no detectable effect from them (MDE 2.21 points, `D179`).
+NBA Cup group games are in, because they do count in the standings.
 
-## Limitations
+## What the results do not show
 
-Manufacturing capacity. Tuning to a single season yields positive in-sample ROI on 19 of 19 seasons: mean +15.79% in sample against −1.13% out. The identical procedure on pure noise manufactures +17.46. Net of noise this project's capacity is −0.55 (p = 0.685). Every development-versus-out-of-sample gap in the register is smaller than what a modest grid search produces from nothing.
+- **No money has been staked.** Every figure is a simulation on recorded prices or a paper bet.
+- **The backtests assume the opener can be bet at size.** Opening lines move within minutes, and no account limits or voided bets are modelled.
+- **The model's design is not out of sample before 2026-27.** Its pieces were chosen with recent seasons in view; only their weights are walk-forward.
+- **Small selections can look good by chance.** A few hundred bets a season is enough for a selection procedure to find a pattern in noise, which is why every result here is reported with its losing seasons and its interval.
+- **The live season does not yet agree with the backtests.** The moneyline paper book has a winning record without beating the closing line, and the two paper views that carry the spread and totals rules have too few bets to read.
 
-Short-window headlines are mostly selection. The best 3-season window returns +16.95% against a +9.03% average across all 3-season windows; the best 4-season window +14.92% against +9.33%. Roughly +5.6 to +7.9 points of any short-window headline comes from the act of choosing it (`D208`).
+The [limitations page](LIMITATIONS.md) has the full list.
 
-Beating a permutation null is not enough on its own. Three selectors each beat their own null (p ≤ 0.048 after correction) and all three lost to the incumbent (`D176`).
+## Corrections made along the way
 
-The model is era-specific by construction. Ablating the era-specific context terms flips the sign of the betting result, and zero shipped components can be dated to a gate using only pre-2021 data. 2026-27 is the first genuinely prospective test.
+- The first certified backtest built its injury lists from that night's box score, which the model could not have known; the live path was clean, but the published accuracy was too good.
+- The availability input used an injury report published after the opening line it was bet against. It was rebuilt to forecast who would be out from what was known at the open.
+- A team-name join silently dropped rows on four occasions, and a later version of the same fault skipped every game played by three renamed franchises; all games were re-priced.
+- Opening lines for October and November 2024 held alternate lines for a fifth of spreads and two fifths of totals, which had inflated one season's result many times over. They were repaired at the source and everything downstream was rebuilt.
+- Backtests had priced each game with the previous night's results, which are not known when the opener posts. Both models are now priced on evening-before information, and the published returns fell.
+- A confidence interval was centred on one kind of average and given the spread of another, which briefly made a result look significant.
+- The betting backtest was first reported on fourteen seasons when only seven have injury reports, and its headline was later moved from the best recent three-season window to all seven.
 
-CLV is used as a monitor rather than an objective. A divergence selector bought more CLV and less ROI; a CLV-targeted selector bought no extra CLV and the most ROI (`D176`).
-
-Bet volume will fall. The offset layer shrinks disagreement with the market by ~65%, so margins that used to clear the betting threshold no longer do. This was caught by a test assertion rather than anticipated (`D226`).
-
-## Errata
-
-- An availability leak in the certified backtest: the capstone built injury lists from that night's box score. The live path was clean, so no prediction was ever wrong, but the published expectation was too good by 3.8 points of normalized gap (`D158`).
-- A bet-time information leak worth 33% of the model's deficit: the availability leg used the 5PM report and pregame inactives, both published after the opening line it transacts at. Rebuilding by carry-forward widened the gap 12.87% → 17.17%; forecasting `P(out)` instead recovered 52% of that (`D199`–`D202`).
-- A team-name join that silently dropped rows, four times. The fix was a resolver that reports unresolvable names; on the fourth instance it caught 28 of 30 franchises failing in a new feed (`D171`, `D177`).
-- Two reporting frames corrected in public: the model frame was off by one season, the trading frame by seven (`D186`, `D207`).
-- A confidence interval that briefly claimed false significance, centred on an n-weighted mean while taking its dispersion from an unweighted one (`D216`).
-- A false equivalence between two correctly computed numbers. No gate, null or test can catch that; it took an outside reader asking what the denominators were (`D218`).
-- A chart axis that hid the one season the model won: a hard-coded `ylim(0, …)` clipped 2008-09 off the bottom of the frame (`D171`).
-
-## Charts
-
-`charts/` holds current renders. The ones that carry the results:
-
-| chart | contents |
-|---|---|
-| `data_coverage.png` | measured coverage of all four model inputs, by season |
-| `logloss_season_4way.png` | log loss by season: opener, close, offset construction, market-blind model |
-| `frame_model_2019_26.png` | per-season normalized gap on the corrected frame |
-| `review_equity.png` | the 460-bet equity path behind the headline |
-| `sim_report_equity_offset.png` | full-frame equity for the offset arm |
-| `sim_report_equity.png` | the same for the market-blind arm |
-
-Superseded renders are moved to `charts_archive/` with a datestamp rather than deleted, so a number that changed can be traced to the run that changed it.
-
-## Layout
+## Code and data in this repository
 
 ```
-nbapred/            the model
-  model/            four factors, composition, schedule layer, tanking, bridge
-  market/           offset layer, anchored CLV model, windows
-  engine/           props simulator, star-out redistribution, slate assembly
-  eval/splits.py    rolling-origin / LOSO / block / era / clustered inference
-  ingest/           odds, nba_api, DARKO, injury-report PDFs, historical odds
-docs/               the research record — start with DECISIONS.md (D170+;
-                    earlier entries in DECISIONS_ARCHIVE.md, split at 1 MB
-                    because GitHub stops rendering markdown above that)
-scripts/            gate scripts, backtests, backfills, the paper bet engine
-charts/             current results only
-tests/              153 tests, including leakage and reproducibility guards
+nbapred/     the spread model: four factors, who is playing, schedule, late season, the correction layer
+scripts/     backtests, data pulls, the paper bet engine
+tests/       leakage and reproducibility checks
+docs/        results pages and the decision register
+charts/      figures used on the pages
+data/        small fitted files and this season's bet logs
 ```
 
-Suggested reading order: [docs/REVIEW.md](REVIEW.md) (results), [docs/FAILURES.md](FAILURES.md) (what was tried and why it failed, grouped by cause of failure), [docs/DECISIONS.md](DECISIONS.md) (the register, D170+) and [docs/DECISIONS_ARCHIVE.md](DECISIONS_ARCHIVE.md) (D1-D169), [docs/GATE_POLICY_V2.md](GATE_POLICY_V2.md) (how a change gets promoted), [docs/LEAKAGE.md](LEAKAGE.md), [docs/CONSTANTS.md](CONSTANTS.md), [docs/OCTOBER_RUNBOOK.md](OCTOBER_RUNBOOK.md).
-
-## Method
-
-Every gate is pre-registered with a SHA-256 hash written before any endpoint is scored. Evaluation is out-of-sample with season-clustered confidence intervals, checked across rolling-origin, leave-one-season-out, block-bootstrap and legacy splits, decomposed by era, and corrected for multiple comparisons across the running family. A change ships only if it clears all of that and a calibration veto.
-
-Two working rules: hypotheses are stated before configurations are tried (no blind grids), and a term whose fitted sign contradicts its stated mechanism is treated as a null regardless of how significant it looks.
-
-## Running it
-
-```bash
-pip install -r requirements.txt
-cp .env.example .env        # add your own keys; .env is gitignored
-python scripts/pull_nba_daily.py
-python scripts/build_features.py
-python scripts/prod_by_season.py       # the capstone backtest
-python -m pytest tests/ -q
-python scripts/canary.py               # pre-flight / in-season tripwire
-```
-
-`scripts/canary.py` runs nine checks, each traceable to a failure that actually happened here: feed staleness, the multi-book logger never having run in-season, the team-name join bug class, non-regular-season contamination, tank-floor drift, CLV band breach and calibration sanity. It exits non-zero on any hard failure so it can be wired to cron.
-
-Not included: the 13 GB DuckDB corpus, raw API captures, and all credentials. The ingest scripts rebuild the corpus from public sources.
-
-## Next steps
-
-1. Capture at least two books at the open, from opening night. Best-of-two lifts CLV by about 49%, and taking the worse book erases nearly all of it. The logger has never run in-season and `odds_quotes` is empty. If it is down on opening night, that season's open-price record cannot be reconstructed, which makes this the only irreversible item on this list.
-2. Run both arms prospectively in 2026-27, offset as primary and market-blind as its live control. They share 65% of their bets and take the same side on every overlapping game, so this is a controlled comparison rather than a portfolio (`D205`).
-3. Use CLV as the live yardstick. It is positive in 17 of 19 seasons, needs no devig convention, and resolves in weeks where ROI needs decades.
-4. Exchange access, if it becomes available. It is the largest cost lever measured here, and an access problem rather than a modelling one.
-5. Props before sides: both shipped improvements of the last cycle came from the props engine.
-
-Further feature search on the sides model is not planned. Nineteen seasons, an exhaustion audit, a 49-feature battery and a possession-level rebuild all point the same way, and the capacity number above explains why marginal features keep looking real and then failing to transfer.
+The code here is the spread model as it stood in August 2026. The totals model, the betting engine and the live paper views were built during the season and are described on their pages, but their code has not been published here yet. The game database, raw captures and credentials are not included either; the ingest scripts rebuild the database from public sources.
 
 ## Licence & disclaimer
 
