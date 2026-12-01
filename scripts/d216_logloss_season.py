@@ -28,7 +28,7 @@ from scipy.optimize import minimize_scalar
 STYLE = {
     "open":   ("#eb6834", "-",  "o", "Opening line"),
     "close":  ("#8845c7", "--", "s", "Closing line"),
-    "offset": ("#1a9e5f", "-.", "^", "Offset construction"),
+    "offset": ("#1a9e5f", "-.", "^", "Corrected line"),
     "blind":  ("#2a78d6", ":",  "D", "Market-blind model"),
 }
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e7e6e2"

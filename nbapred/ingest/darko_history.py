@@ -78,16 +78,16 @@ def fetch_player(player_id: int, session: requests.Session | None = None,
 
 
 def load_players(connect_fn, player_ids: list[int],
-                 min_interval: float = 1.5) -> dict:
+                 min_interval: float = 1.5, force: bool = False) -> dict:
     """Fetch-then-load. NETWORK BEFORE LOCK: all pages are fetched to the raw
     cache with no DB connection open; the DB write is one short bulk insert."""
     import pandas as pd
     sess = requests.Session()
     rows, ok, empty = [], 0, 0
     for i, pid in enumerate(player_ids):
-        cached = (RAW_DH / f"{pid}.json").exists()
+        cached = not force and (RAW_DH / f"{pid}.json").exists()
         try:
-            series = fetch_player(pid, sess)
+            series = fetch_player(pid, sess, force=force)
         except Exception:
             log.exception("player %s failed; continuing", pid)
             continue

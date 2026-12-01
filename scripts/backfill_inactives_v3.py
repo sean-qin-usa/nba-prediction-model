@@ -47,6 +47,7 @@ from nbapred.db import connect  # noqa: E402
 from nbapred.ingest.nba_stats import RAW_NBA, cached_endpoint  # noqa: E402
 
 V2_DIR = RAW_NBA / "boxscoresummaryv2"
+CURRENT_SEASON_PREFIX = "00226"
 LOCK_RETRIES = 60          # x 60s = up to 1h waiting on other writers
 FETCH_FAIL_CAP = 200       # stop hitting the network after this many failures
 
@@ -75,6 +76,10 @@ def main() -> None:
         "SELECT DISTINCT game_id FROM game_officials").fetchall()}
     con.close()
     missing = sorted(all_games - have_inact)
+    # D263: the daily cron covers the current season only. All history is 11,649 games
+    # of network calls with one write at the very end, so a timeout would save nothing.
+    if "--all-history" not in sys.argv:
+        missing = [g for g in missing if g.startswith(CURRENT_SEASON_PREFIX)]
     print(f"games in nba_games: {len(all_games)}; missing from game_inactives: {len(missing)}",
           flush=True)
 

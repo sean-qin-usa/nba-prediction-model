@@ -114,22 +114,24 @@ def plan(tips: list[dt.datetime], *, allowance: float | None,
          cost_core: int = 1, cost_extra: int = 2) -> list[Target]:
     """The ladder trimmed to fit `allowance` credits (None = no budget).
 
-    Trimming drops the highest prio NUMBER first (EXTRA, then T4H, T2H, T1H) and
-    stops at CLOSE.  If even OPEN+CLOSE exceeds the allowance they are kept
+    Trimming drops the highest prio NUMBER first (T4H, T2H, T1H), then the extra
+    markets, and stops at CLOSE.  If even OPEN+CLOSE exceeds the allowance they are kept
     anyway and the overrun is the caller's to report: losing the transaction
     price to save credits is never the right trade.
     """
     ts = targets(tips, want_extra=True)
     if allowance is None:
         return ts
-    # extras are a market upgrade, not a call: drop them before dropping calls
-    if cost(ts, cost_core, cost_extra) > allowance:
-        for t in ts:
-            t.extra = False
+    # D263: the OPEN mark's h2h is the only multi-book moneyline of the day and the
+    # price the whole paper book transacts at. Dropping it first left the 15-game
+    # 2026-11-02 slate with no line at all, so intraday calls now go before it.
     for prio in (T4H, T2H, T1H):
         while cost(ts, cost_core, cost_extra) > allowance and \
                 any(t.prio == prio for t in ts):
             ts.remove(next(t for t in reversed(ts) if t.prio == prio))
+    if cost(ts, cost_core, cost_extra) > allowance:
+        for t in ts:
+            t.extra = False
     return ts
 
 

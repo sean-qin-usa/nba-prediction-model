@@ -69,7 +69,7 @@ def main(season=None):
               f", tank {model.tank_k * tsd:+.2f} [k={model.tank_k:+.2f} tsd={tsd:+.2f}])")
         # top-3 rotation players each side: points distribution snapshot
         for tid, side in ((hid, "HOME"), (aid, "AWAY")):
-            t_outs = {int(p) for p in outs.get(tid, set())}
+            t_outs = {int(p) for p in ctx_slate["hard_outs"][gid].get(tid, set())}
             # D82: star-out context for this team (None when no >=28-trailing-
             # min fresh star is in the OUT set -> everything below is a no-op).
             ctx = starout.team_context(con, tid, t_outs, today,

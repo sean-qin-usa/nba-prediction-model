@@ -38,4 +38,4 @@ What the results on this site do not show, as of 2026-12-01. The short version i
 
 - **The live coefficients are frozen for the season.** They were fitted before the opening-line repair and before the change to evening-before pricing, and by the project's own rule they are not refitted mid-season, so the live views run a slightly older fit than the backtests describe.
 - **Everything runs on one workstation.** Downtime leaves holes in the price capture, and one data source has a nightly gap.
-- **The published code is the August 2026 spread model.** The totals model, the engine and the live views are described on their pages, but their code is not in this repository yet.
+- **The code is published but the data is not.** The game database and raw price captures are too large to include, so reproducing a backtest means rebuilding the database from public sources first.

@@ -221,7 +221,11 @@ def parse_pdf(path: Path) -> list[dict]:
     if m is None:
         raise ValueError(f"unrecognised injury-report filename: {path.name}")
     rdate = m.group(1)
-    ed = f"{m.group(2)}{m.group(4)}"
+    # D263: :00 still normalises to '05PM'; a :30 edition must stay distinct or it
+    # would collide with the :00 edition on the dedupe key.
+    _mm = m.group(3)
+    ed = (f"{m.group(2)}_{_mm}{m.group(4)}" if _mm and _mm != "00"
+          else f"{m.group(2)}{m.group(4)}")
     # D170: legacy column layouts (2018-12-17..2019-12-16) go through the
     # header-position parser; the heuristic below is only valid for the modern
     # column set and silently mis-reads the others.

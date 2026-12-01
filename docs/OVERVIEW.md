@@ -118,8 +118,8 @@ The [limitations page](LIMITATIONS.md) has the full list.
 ## Code and data in this repository
 
 ```
-nbapred/     the spread model: four factors, who is playing, schedule, late season, the correction layer
-scripts/     backtests, data pulls, the paper bet engine
+nbapred/     the spread model (four factors, who is playing, schedule, late season, the correction layer) and the totals model
+scripts/     backtests, data pulls, the betting engine, the live paper views
 tests/       leakage and reproducibility checks
 docs/        results pages and the decision register
 charts/      figures used on the pages
@@ -128,7 +128,7 @@ data/        small fitted files and this season's bet logs
 
 The research record is in [DECISIONS.md](DECISIONS.md) (the register, through August 2026) and [DECISIONS_ARCHIVE.md](DECISIONS_ARCHIVE.md), with [FAILURES.md](FAILURES.md) grouping what was tried by why it failed; [GATE_POLICY_V2.md](GATE_POLICY_V2.md) sets out how a change was promoted, and [LEAKAGE.md](LEAKAGE.md) and [CONSTANTS.md](CONSTANTS.md) cover look-ahead rules and fixed constants.
 
-The code here is the spread model as it stood in August 2026. The totals model, the betting engine and the live paper views were built during the season and are described on their pages, but their code has not been published here yet. The game database, raw captures and credentials are not included either; the ingest scripts rebuild the database from public sources.
+The totals model is `nbapred/market/totals.py`, the betting engine is `scripts/d273/full_engine.py`, and the two live paper views are `scripts/totals_view.py` and `scripts/early_view.py`; scripts written during the season sit in folders named for the decision that produced them. The game database, raw captures and credentials are not included, so the backtests cannot be rerun from a fresh clone without first rebuilding the database with the ingest scripts, which pull from public sources.
 
 ## Licence & disclaimer
 

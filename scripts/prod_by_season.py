@@ -56,6 +56,28 @@ OPEN_TIME_OUTS = os.environ.get("OPEN_TIME_OUTS") == "1"
 # calibration veto passed). Set SOFT_AVAIL=0 to fall back to the hard out-set.
 SOFT_AVAIL = os.environ.get("SOFT_AVAIL", "1") == "1"
 COMPONENT_OUT = os.environ.get("COMPONENT_OUT", "")  # D230 channel dump
+# D293: odds_market carries today's abbreviations while nba_games keeps the historic ones, so every
+# Nets (NJN), Hornets (NOH/NOK) and Sonics (SEA) game before the renames found no market row and was
+# skipped. MKT_ALIAS=1 maps them; off by default so the certified path scores the same games as before.
+MKT_ALIAS = ({"NJN": "BKN", "NOH": "NOP", "NOK": "NOP", "SEA": "OKC"}
+             if os.environ.get("MKT_ALIAS", "0") == "1" else {})
+# D295: LAG_NIGHT=1 prices every game as of the EVENING BEFORE, when the opener posts: nothing from the night
+# before is known. Weekly refits stop one day earlier; a team that played last night carries the tank score it
+# had before that game; recent form and the late-season coefficients stop one day earlier. The patches are
+# applied before the models are built, so their training rows are lagged the same way. Off by default.
+LAG_NIGHT = os.environ.get("LAG_NIGHT", "0") == "1"
+if LAG_NIGHT:
+    import datetime as _ldt
+    from nbapred.model import tanking as _ltk, latestate as _lls
+    _ONE = _ldt.timedelta(days=1)
+    _score0, _form0, _coef0 = _ltk.TankModel.score, _lls.LateStateModel.form5, _lls.LateStateModel.coefs
+    def _score_lag(self, team_id, game_date):
+        d = _ltk._to_date(game_date); t, gp = _score0(self, team_id, d)
+        prev = self.map.get((int(team_id), d - _ONE))
+        return (prev[0], gp) if prev is not None else (t, gp)
+    _ltk.TankModel.score = _score_lag
+    _lls.LateStateModel.form5 = lambda self, team_id, game_date: _form0(self, team_id, _lls._to_date(game_date) - _ONE)
+    _lls.LateStateModel.coefs = lambda self, game_date: _coef0(self, _lls._to_date(game_date) - _ONE)
 
 
 def _eout(o):
@@ -229,9 +251,10 @@ def season_run(season):
         if not h or not a: continue
         gd=h.game_date.date() if hasattr(h.game_date,"date") else h.game_date
         if last is None or (gd-last).days>=7:
-            model=fit_production(con,season,before=gd,w_comp=0.7)
-            comp=CompositionModel(con,before=gd); last=gd
-        pmv=mkt.get((str(gd)[:10],h.team_abbrev,a.team_abbrev))
+            gq=gd-_dt.timedelta(days=1) if LAG_NIGHT else gd      # D295: what was known when the opener posted
+            model=fit_production(con,season,before=gq,w_comp=0.7)
+            comp=CompositionModel(con,before=gq); last=gd
+        pmv=mkt.get((str(gd)[:10],MKT_ALIAS.get(h.team_abbrev,h.team_abbrev),MKT_ALIAS.get(a.team_abbrev,a.team_abbrev)))
         if pmv is None: continue
         # availability OUT sets — D156 tier definitions, D158 honest default
         ds=str(gd)[:10]

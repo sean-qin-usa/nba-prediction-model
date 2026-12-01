@@ -140,6 +140,7 @@ Run:  python scripts/bet_engine.py --scan-open          (cron */30, 14-02 UTC)
 from __future__ import annotations
 
 import argparse
+from zoneinfo import ZoneInfo
 import math
 import datetime as dt
 import json
@@ -236,6 +237,8 @@ SNAPSHOT_KINDS = ("OPEN", "POST_REPORT", "PRETIP")
 #     single-book and the CLV scoring set will be EMPTY — loudly, by design,
 #     which is the point of this rule.  See docs/OCTOBER_RUNBOOK.md.
 MIN_BOOKS_OPEN = 2
+PRETIP_WINDOW_MIN = 25       # D263: PRETIP prices a game in its last minutes
+POST_REPORT_HOUR_ET = 17     # the 5PM ET report's run; an earlier run covers matinees
 
 # ---- FROZEN open-arm calibration (diagnostic arm 4) -------------------------
 # Derivation: header "FROZEN open_shrunk CONSTANTS".  Reproduces
@@ -443,6 +446,7 @@ def _ensure_schema(con) -> None:
     missing column, then — because DuckDB cannot alter a PK — rebuild the
     table once if its PK predates snapshot_kind."""
     con.execute(SCHEMA)
+    con.execute("ALTER TABLE bet_paper ADD COLUMN IF NOT EXISTS close_source VARCHAR")
     have = {r[0] for r in con.execute(
         "SELECT column_name FROM information_schema.columns "
         "WHERE table_name = 'bet_paper'").fetchall()}
@@ -534,6 +538,88 @@ def _jsonl_quotes(days: list[str]) -> list[tuple]:
             except (KeyError, TypeError, ValueError):
                 continue
     return rows
+
+
+# ---- ESPN / DraftKings (D263) ------------------------------------------------
+# The Odds API budget buys one multi-book moneyline a day, at the open. ESPN's
+# scoreboard is free, polled every 30 min, and carries DraftKings' live moneyline.
+# So it prices the later views, supplies the true close, and is the fallback when a
+# slate has no open h2h at all (single book, so D178 still refuses to book it).
+ESPN_LINES = ROOT / "data" / "raw" / "espn" / "lines.jsonl"
+ESPN_BOOK = "draftkings_espn"
+ESPN_FRESH_MIN = 75
+ESPN_FALLBACK_HOUR_ET = 12    # never pre-empt the 10:00 multi-book open
+STACK_TAG = ";stack=D263"
+_ESPN_ABBREV = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA",
+                "WSH": "WAS", "PHO": "PHX"}
+
+
+def _american_to_decimal(s) -> float | None:
+    if s in (None, "", "OFF"):
+        return None
+    if str(s).upper() == "EVEN":
+        return 2.0
+    try:
+        a = float(s)
+    except (TypeError, ValueError):
+        return None
+    if a == 0:
+        return None
+    return 1.0 + a / 100.0 if a > 0 else 1.0 + 100.0 / abs(a)
+
+
+def espn_quotes(days: list[str], path=None) -> list[tuple]:
+    """Pre-tip DraftKings h2h as load_odds.flatten tuples. `days` are UTC dates of
+    the snapshots; lines outside them are skipped without being parsed."""
+    from nba_api.stats.static import teams as _t
+    ab2name = {t["abbreviation"]: t["full_name"] for t in _t.get_teams()}
+    prefixes = tuple(f'{{"snapshot_ts":"{d}' for d in days)
+    path = path or ESPN_LINES
+    rows: list[tuple] = []
+    if not Path(path).exists():
+        return rows
+    with open(path) as fh:
+        for line in fh:
+            if not line.startswith(prefixes):
+                continue
+            try:
+                d = json.loads(line)
+                snap = dt.datetime.fromisoformat(d["snapshot_ts"].replace("Z", "+00:00"))
+                tip = dt.datetime.fromisoformat(d["date"].replace("Z", "+00:00"))
+                aw, hm = [x.strip() for x in d["name"].split("@")]
+                ml = d["odds"][0]["moneyline"]
+                ph = _american_to_decimal(ml["home"]["close"]["odds"])
+                pa = _american_to_decimal(ml["away"]["close"]["odds"])
+            except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+                continue
+            h = ab2name.get(_ESPN_ABBREV.get(hm, hm))
+            a = ab2name.get(_ESPN_ABBREV.get(aw, aw))
+            if snap >= tip or not (h and a and ph and pa):
+                continue
+            for name, price in ((h, ph), (a, pa)):
+                rows.append((snap, None, "espn", str(d.get("event_id")), tip, h, a,
+                             ESPN_BOOK, snap, "h2h", name, None, price, None,
+                             "espn/lines.jsonl"))
+    return rows
+
+
+def _todays(quotes: list[tuple], today: dt.date) -> list[tuple]:
+    """Only quotes for games tipping on `today` (ET). The feed now also carries
+    tomorrow's slate (D264), and matching is by team names, so a repeat matchup on
+    consecutive nights must not lend tomorrow's line to tonight's game."""
+    et = ZoneInfo("America/New_York")
+    return [q for q in quotes if q[4] is not None and q[4].astimezone(et).date() == today]
+
+
+def _now_utc() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _as_utc(ts):
+    """Commence times arrive as datetimes or ISO strings depending on the source."""
+    if ts is None or isinstance(ts, dt.datetime):
+        return ts
+    return dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
 
 
 def _table_quotes(con, game_date: dt.date) -> list[tuple]:
@@ -779,36 +865,56 @@ def emit(kind: str = "POST_REPORT", today: dt.date | None = None) -> int:
     id2name = {t["id"]: t["full_name"] for t in _t.get_teams()}
     id2ab = {t["id"]: t["abbreviation"] for t in _t.get_teams()}
     quotes = _jsonl_quotes([str(today), str(today - dt.timedelta(days=1))])
+    now_utc = _now_utc()
+    now_et = now_utc.astimezone(ZoneInfo("America/New_York"))
+    espn = _todays(espn_quotes([str(today), str(today + dt.timedelta(days=1))]), today)
     con = _connect(read_only=True)
     if not quotes:
         quotes = _table_quotes(con, today)
         if quotes:
             print("using odds_quotes fallback (no raw JSONL for today)")
-    extra = ""
-    if kind == "POST_REPORT":
-        try:   # hook: the 5PM ET injury report's capture time, logged PIT
-            rts = con.execute("SELECT max(coalesce(report_ts, ingest_ts)) "
-                              "FROM injury_reports WHERE game_date = ?",
-                              [today]).fetchone()[0]
-            extra = f";report_ts={rts}"
-        except Exception:  # noqa: BLE001 — table absent on scratch DBs
-            extra = ";report_ts=None"
-    ctx = slate_context(con, season, games, today)
+    # D263: price each game at the freshest quote, and only before its tip. Rows
+    # used to be emitted hours after tip at the 10:00 quote.
+    priced = []
+    for gid, hid, aid in games:
+        h, a = id2name.get(hid, ""), id2name.get(aid, "")
+        cutoff = now_utc - dt.timedelta(minutes=ESPN_FRESH_MIN)
+        recent = [q for q in espn if q[0] >= cutoff]
+        mkt, src = market_snapshot(recent, h, a), "espn_dk"
+        if mkt is None:
+            mkt, src = market_snapshot(quotes, h, a), "odds_api_stale"
+        if mkt is None:
+            print(f"  {gid} {id2ab.get(aid)}@{id2ab.get(hid)}: no h2h lines — skipped")
+            continue
+        tip = _as_utc(mkt.get("commence"))
+        if tip is None or tip <= now_utc:
+            continue
+        lead = (tip - now_utc).total_seconds() / 60
+        if kind == "PRETIP" and lead > PRETIP_WINDOW_MIN:
+            continue
+        if kind == "POST_REPORT" and now_et.hour < POST_REPORT_HOUR_ET and \
+                tip.astimezone(now_et.tzinfo).hour + \
+                tip.astimezone(now_et.tzinfo).minute / 60 >= POST_REPORT_HOUR_ET + .5:
+            continue                   # the 5PM run prices this one
+        priced.append((gid, hid, aid, mkt, src))
+    if not priced:
+        con.close()
+        print(f"[{kind}] no games in this view's window")
+        return 0
+    ctx = slate_context(con, season, [(g, h, a) for g, h, a, _, _ in priced], today,
+                        view="post")
     model, gp, yday = ctx["model"], ctx["gp"], ctx["b2b"]
     coeffs = load_coeffs()                       # D112 shrinkage, logged PIT
     _print_coeffs(coeffs)
     rows, panel = [], []
-    for gid, hid, aid in games:
+    for gid, hid, aid, mkt, src in priced:
         outs = ctx["outs"][gid]
-        mkt = market_snapshot(quotes, id2name.get(hid, ""), id2name.get(aid, ""))
-        p_us, _mb, _mo = _offset_p(model, hid, aid, outs, today, yday, mkt)
-        if mkt is None:
-            print(f"  {gid} {id2ab.get(aid)}@{id2ab.get(hid)}: no h2h lines — skipped")
-            continue
+        p_us, _mb, _mo = _offset_p(model, hid, aid, outs, today, yday, mkt,
+                                   ctx["rest_diff"].get(gid, 0.0))
         panel += _panel_rows(kind, today, gid, mkt)
-        p_mkt = mkt["p_home"]
-        fav_tid = hid if p_mkt >= 0.5 else aid
-        fso = star_out_live(con, outs.get(fav_tid, set()), today)
+        fav_tid = hid if mkt["p_home"] >= 0.5 else aid
+        fso = star_out_live(con, ctx["star_outs"].get(int(fav_tid), set()), today)
+        extra = f";report_ts={ctx['report_ts']};price_src={src}{STACK_TAG}"
         rows += _candidate_rows(kind, today, str(gid), id2ab.get(hid),
                                 id2ab.get(aid), p_us, mkt, gp.get(hid, 0),
                                 gp.get(aid, 0), fso, coeffs, extra)
@@ -841,6 +947,10 @@ def scan_open(today: dt.date | None = None) -> int:
     id2name = {t["id"]: t["full_name"] for t in _t.get_teams()}
     id2ab = {t["id"]: t["abbreviation"] for t in _t.get_teams()}
     quotes = _jsonl_quotes([str(today), str(today - dt.timedelta(days=1))])
+    now_utc = _now_utc()
+    now_et = now_utc.astimezone(ZoneInfo("America/New_York"))
+    espn = _todays(espn_quotes([str(today), str(today + dt.timedelta(days=1))]), today) \
+        if now_et.hour >= ESPN_FALLBACK_HOUR_ET else []
     con = _connect(read_only=True)
     if not quotes:
         quotes = _table_quotes(con, today)
@@ -856,8 +966,16 @@ def scan_open(today: dt.date | None = None) -> int:
         if str(gid) in seen:
             continue
         mkt = market_snapshot(quotes, id2name.get(hid, ""), id2name.get(aid, ""))
-        if mkt is not None:
-            fresh.append((gid, hid, aid, mkt))
+        if mkt is None and now_et.hour >= ESPN_FALLBACK_HOUR_ET:
+            # No multi-book open by midday. One book means D178 logs it unbooked,
+            # but the game still gets priced against a real line (2026-11-02).
+            mkt = market_snapshot(espn, id2name.get(hid, ""), id2name.get(aid, ""))
+        if mkt is None:
+            continue
+        tip = _as_utc(mkt.get("commence"))
+        if tip is not None and tip <= now_utc:
+            continue                       # D263: never book a game already under way
+        fresh.append((gid, hid, aid, mkt))
     if not fresh:
         con.close()
         print(f"[OPEN] no newly two-sided games ({len(seen)} already booked)")
@@ -870,20 +988,22 @@ def scan_open(today: dt.date | None = None) -> int:
           f"(logged, NOT booked, excluded from CLV)")
     for g, k in thin:
         print(f"  [OPEN] thin book panel game {g}: k={k}")
-    ctx = slate_context(con, season, [(g, h, a) for g, h, a, _ in fresh], today)
+    ctx = slate_context(con, season, [(g, h, a) for g, h, a, _ in fresh], today,
+                        view="open")
     model, gp, yday = ctx["model"], ctx["gp"], ctx["b2b"]
     coeffs = load_coeffs()
     _print_coeffs(coeffs)
     rows, panel = [], []
     for gid, hid, aid, mkt in fresh:
         outs = ctx["outs"][gid]
-        p_us, _mb, _mo = _offset_p(model, hid, aid, outs, today, yday, mkt)
+        p_us, _mb, _mo = _offset_p(model, hid, aid, outs, today, yday, mkt,
+                                   ctx["rest_diff"].get(gid, 0.0))
         panel += _panel_rows("OPEN", today, gid, mkt)
         fav_tid = hid if mkt["p_home"] >= 0.5 else aid
-        fso = star_out_live(con, outs.get(fav_tid, set()), today)
+        fso = star_out_live(con, ctx["star_outs"].get(int(fav_tid), set()), today)
         rows += _candidate_rows("OPEN", today, str(gid), id2ab.get(hid),
                                 id2ab.get(aid), p_us, mkt, gp.get(hid, 0),
-                                gp.get(aid, 0), fso, coeffs)
+                                gp.get(aid, 0), fso, coeffs, STACK_TAG)
     con.close()
     _flush(rows, panel)
     idx_ce = INSERT_COLS.index("clv_eligible")
@@ -907,7 +1027,7 @@ def settle(today: dt.date | None = None) -> int:
         SELECT game_date, game_id, side, rule, snapshot_kind, price_decimal,
                implied_p, event_id, commence_ts, stake_units,
                coalesce(stake_raw_kelly, 0.0), coalesce(stake_shrunk_kelly, 0.0),
-               coalesce(stake_open_shrunk, 0.0)
+               coalesce(stake_open_shrunk, 0.0), home, away
         FROM bet_paper WHERE settled_ts IS NULL AND game_date < ?""",
         [today]).fetchall()
     if not open_rows:
@@ -917,9 +1037,12 @@ def settle(today: dt.date | None = None) -> int:
     days = sorted({str(r[0]) for r in open_rows}
                   | {str(r[0] + dt.timedelta(days=1)) for r in open_rows})
     quotes = _jsonl_quotes(days)
+    espn = espn_quotes(days)
+    from nba_api.stats.static import teams as _t
+    ab2name = {t["abbreviation"]: t["full_name"] for t in _t.get_teams()}
     updates = []
     for (gdate, gid, side, rule, kind, price, implied, ev, commence, stake,
-         stake_rk, stake_sk, stake_os) in open_rows:
+         stake_rk, stake_sk, stake_os, home_ab, away_ab) in open_rows:
         res = con.execute("""
             SELECT max(CASE WHEN is_home THEN wl END),
                    max(CASE WHEN is_home THEN team_abbrev END)
@@ -940,7 +1063,7 @@ def settle(today: dt.date | None = None) -> int:
         pnl, pnl_rk = _pnl(stake), _pnl(stake_rk)
         pnl_sk, pnl_os = _pnl(stake_sk), _pnl(stake_os)
         # close: last pre-tip snapshot for this event across sources
-        close_price = close_implied = clv = None
+        close_price = close_implied = clv = close_source = None
         ev_quotes = [q for q in quotes if q[3] == ev] if ev else []
         if not ev_quotes:
             ev_quotes = [q for q in con.execute("""
@@ -959,15 +1082,32 @@ def settle(today: dt.date | None = None) -> int:
                 cp = snap["best"].get(side)
                 close_price = cp[0] if cp else None
                 clv = (close_implied - implied) if implied is not None else None
+                close_source = "odds_api"
+        # D263: the logger's late marks are spreads-only, so the block above just
+        # returns the entry quote and CLV reads 0 by construction. The last pre-tip
+        # DraftKings moneyline is a real close when one exists.
+        tip = _as_utc(commence)
+        h, a = ab2name.get(home_ab), ab2name.get(away_ab)
+        if tip is not None and h and a:
+            near = [q for q in espn if q[5] == h and q[6] == a
+                    and abs((q[4] - tip).total_seconds()) < 12 * 3600]
+            snap = market_snapshot(near, h, a) if near else None
+            if snap:
+                close_implied = snap["p_home"] if side == "home" else 1 - snap["p_home"]
+                cp = snap["best"].get(side)
+                close_price = cp[0] if cp else None
+                clv = (close_implied - implied) if implied is not None else None
+                close_source = "espn_dk"
         updates.append([outcome, pnl, pnl_rk, pnl_sk, pnl_os, close_price,
-                        close_implied, clv, dt.datetime.now(dt.timezone.utc),
+                        close_implied, clv, close_source,
+                        dt.datetime.now(dt.timezone.utc),
                         gdate, gid, side, rule, kind])
     con.close()
     if updates:
         w = _write_retry()             # short: one batched UPDATE window
         w.executemany("""UPDATE bet_paper SET outcome=?, pnl_units=?,
             pnl_raw_kelly=?, pnl_shrunk_kelly=?, pnl_open_shrunk=?,
-            close_price=?, close_implied=?, clv=?, settled_ts=?
+            close_price=?, close_implied=?, clv=?, close_source=?, settled_ts=?
             WHERE game_date=? AND game_id=? AND side=? AND rule=?
               AND snapshot_kind=?""", updates)
         w.close()
@@ -981,6 +1121,14 @@ ARM_COLS = {"flat": ("stake_units", "pnl_units"),
             "raw_kelly": ("stake_raw_kelly", "pnl_raw_kelly"),
             "shrunk_kelly": ("stake_shrunk_kelly", "pnl_shrunk_kelly"),
             "open_shrunk": ("stake_open_shrunk", "pnl_open_shrunk")}
+
+
+STACK_ONLY = False      # --stack-only: rows priced by the D263 live stack
+
+
+def _report_source() -> str:
+    return ("(SELECT * FROM bet_paper WHERE detail LIKE '%stack=D263%')"
+            if STACK_ONLY else "bet_paper")
 
 
 def report() -> None:
@@ -1028,7 +1176,7 @@ def report() -> None:
                        count(CASE WHEN {ELIG} THEN clv END) n_clv,
                        sum(CASE WHEN {SB} THEN 1 ELSE 0 END) n_single,
                        avg({NB}) mean_books
-                FROM bet_paper
+                FROM {_report_source()}
                 WHERE coalesce(snapshot_kind, 'POST_REPORT') = ?
                 GROUP BY 1 ORDER BY 1""", [kind]).fetchall()
             print(f"\n-- ARM {arm} --")
@@ -1072,7 +1220,7 @@ def monthly_report(today: dt.date | None = None) -> None:
                           strftime(game_date, '%Y-%m') ym, game_date, game_id,
                           side, clv, price_decimal, stake_open_shrunk,
                           {ELIG} elig, {SB} sb
-                   FROM bet_paper)
+                   FROM {_report_source()})
         SELECT kind, ym, avg(CASE WHEN elig THEN clv END) mean_clv,
                count(CASE WHEN elig THEN clv END) n_clv,
                count(*) n_bets,
@@ -1398,6 +1546,8 @@ def main() -> None:
                     help="legacy alias for --emit-post-report")
     ap.add_argument("--settle", action="store_true", help="settle open rows")
     ap.add_argument("--report", action="store_true", help="registry scorecard")
+    ap.add_argument("--stack-only", action="store_true",
+                    help="reports cover only rows priced by the D263 live stack")
     ap.add_argument("--monthly-report", action="store_true",
                     help="monthly CLV vs bands + real-stakes trigger status "
                          "(print-only)")
@@ -1428,6 +1578,8 @@ def main() -> None:
     if args.emit_pretip:
         emit("PRETIP")
         ran = True
+    global STACK_ONLY
+    STACK_ONLY = args.stack_only
     if args.monthly_report:
         monthly_report()
         ran = True

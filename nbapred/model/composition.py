@@ -19,6 +19,48 @@ import os
 HOME_EDGE = 3.0
 ROSTER_DAYS = 12
 
+# D263/D264: a player with no talent row used to price at 0.0, league average. That is
+# what happened to every 2026-27 rookie while the feed was dead. The default is now the
+# first rating DARKO itself gave players debuting 2017-18..2025-26 (n=799, mean -2.30;
+# data/newcomer_prior.json), by draft slot where the slot is known. The earlier -1.5 was
+# the season-END mean of rookies who earned 300+ minutes: survivors, after a year of
+# development. Only for cutoffs after the date below, so every past cutoff reproduces
+# its certified number (and unrated minutes were ~0% of projected minutes in 2019-26).
+UNRATED_DPM = -2.30
+UNRATED_BY_PICK = ((5, -1.58), (14, -2.08), (30, -2.28), (60, -2.43))
+UNRATED_FROM = dt.date(2026, 8, 1)
+
+
+def unrated_talent(before: dt.date | None, pick=None) -> float:
+    """Talent for a player with no DARKO row as of `before`. `pick` is his overall
+    draft slot when known."""
+    if before is not None and before < UNRATED_FROM:
+        return 0.0
+    if pick is not None and pick == pick:        # not NaN
+        for top, v in UNRATED_BY_PICK:
+            if pick <= top:
+                return v
+    return UNRATED_DPM
+
+
+def talent_health(con, comp, team_ids, today: dt.date) -> dict:
+    """One line on whether tonight's talent inputs are alive (D264). The feed died
+    silently for three months; this is what would have shown it on opening night."""
+    newest = con.execute("SELECT max(date) FROM darko_history WHERE date < ?",
+                         [today]).fetchone()[0]
+    rot = [(p, i) for p, i in comp.players.items()
+           if i["team_id"] in team_ids and (today - i["last_played"]).days <= ROSTER_DAYS]
+    tot = sum(i["trail_min"] for _, i in rot) or 1.0
+    un = [p for p, _ in rot if p in comp.unrated]
+    share = sum(i["trail_min"] for p, i in rot if p in comp.unrated) / tot
+    age = (today - newest).days if newest else None
+    bad = age is None or age > 4 or share > 0.03
+    line = (f"talent: ratings through {newest} ({age}d old); {share:.1%} of tonight's "
+            f"projected minutes unrated ({len(un)} players on the newcomer default)")
+    if bad:
+        line = "*** WARNING, TALENT FEED: " + line + " -- check load_darko_live.py"
+    return dict(line=line, ok=not bad, newest=newest, unrated_share=share, unrated=un)
+
 
 #: D242 joint minute-conserving allocation. UNSET = current behaviour,
 #: byte-identical. Values: N1 proportional, N2 capped, N3 role-tiered,
@@ -64,11 +106,23 @@ class CompositionModel:
         darko = self._darko_asof(con, before)
         self.asof = before
         self.players = {}
+        self.unrated = set()
+        try:
+            picks = dict(con.execute(
+                "SELECT player_id, overall_pick FROM draft_history").fetchall())
+        except Exception:   # noqa: BLE001 -- scratch DBs without the table
+            picks = {}
         for r in df.itertuples():
             lp = r.last_played.date() if hasattr(r.last_played, "date") else r.last_played
-            self.players[int(r.player_id)] = dict(
+            pid = int(r.player_id)
+            if pid in darko:
+                talent = float(darko[pid])
+            else:
+                talent = unrated_talent(before, picks.get(pid))
+                self.unrated.add(pid)
+            self.players[pid] = dict(
                 team_id=int(r.team_id), trail_min=float(r.trail_min),
-                last_played=lp, talent=float(darko.get(r.player_id, 0.0)))
+                last_played=lp, talent=talent)
 
     @staticmethod
     def _darko_asof(con, before: dt.date | None) -> dict:

@@ -505,7 +505,7 @@ def test_emit_never_books_a_non_regular_season_game(tmp_path, monkeypatch):
 
     seen = {}
 
-    def fake_slate_context(con_, season, games, today=None):
+    def fake_slate_context(con_, season, games, today=None, view="post", as_of=None):
         seen["games"] = list(games)
         class _M:
             def p_home(self, *a, **k):
@@ -526,13 +526,20 @@ def test_emit_never_books_a_non_regular_season_game(tmp_path, monkeypatch):
                 return 10.67
         return {"model": _M(), "comp_view": None,
                 "outs": {g: {} for g, _, _ in games},
-                "b2b": set(), "gp": {HOME: 60, AWAY: 60}}
+                "b2b": set(), "gp": {HOME: 60, AWAY: 60},
+                "star_outs": {}, "rest_diff": {}, "report_ts": None}
 
     monkeypatch.setattr(slate, "slate_context", fake_slate_context)
     monkeypatch.setattr(bet_engine, "star_out_live", lambda *a, **k: False)
+    # D263: the engine refuses a game already under way, so the test runs at 5:10PM ET
+    # on the game's own day, and the free DraftKings feed has nothing to add here.
+    monkeypatch.setattr(bet_engine, "espn_quotes", lambda days, path=None: [])
+    monkeypatch.setattr(bet_engine, "_now_utc", lambda: dt.datetime(
+        2026, 10, 24, 21, 10, tzinfo=dt.timezone.utc))
     monkeypatch.setattr(bet_engine, "_jsonl_quotes", lambda days: [
         _q(dt.datetime(2026, 10, 24, 18, 0), bk, nm, px,
-           home="Boston Celtics", away="New York Knicks")
+           home="Boston Celtics", away="New York Knicks",
+           commence=dt.datetime(2026, 10, 24, 23, 30, tzinfo=dt.timezone.utc))
         for bk, nm, px in (("bookA", "Boston Celtics", 1.45),
                            ("bookA", "New York Knicks", 2.80),
                            ("bookB", "Boston Celtics", 1.43),

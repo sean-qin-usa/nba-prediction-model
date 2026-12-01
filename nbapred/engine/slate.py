@@ -56,18 +56,33 @@ def todays_games():
     """[(game_id, home_team_id, away_team_id)] from the NBA scoreboard,
     REGULAR SEASON ONLY (D178 — the scoreboard returns preseason in early
     October and All-Star games in February);
-    empty list offseason / on scoreboard failure (offseason-safe)."""
+    empty list offseason / on scoreboard failure (offseason-safe).
+
+    D265: the day's first good answer is cached and reused when stats.nba.com
+    stalls. The schedule does not change intraday, and before this a stall
+    silently cost the engine the whole scan (107 times by 2026-11-05), which for
+    the 25-minute pre-tip window means the game is never priced."""
+    import json
+    from pathlib import Path
     from nba_api.stats.endpoints import scoreboardv2
     today = dt.date.today().strftime("%Y-%m-%d")
+    cache = (Path(__file__).resolve().parent.parent.parent / "data" / "raw"
+             / "scoreboard_cache" / f"{today}.json")
     try:
         sb = scoreboardv2.ScoreboardV2(game_date=today, timeout=30)
         hdr = sb.game_header.get_data_frame()
+        games = [(str(r.GAME_ID), int(r.HOME_TEAM_ID), int(r.VISITOR_TEAM_ID))
+                 for r in hdr.itertuples()]
+        if games:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(games))
     except Exception as e:  # noqa: BLE001
-        print(f"scoreboard unavailable: {e}")
-        return []
-    return filter_regular_season(
-        [(r.GAME_ID, r.HOME_TEAM_ID, r.VISITOR_TEAM_ID)
-         for r in hdr.itertuples()], where="scoreboard")
+        if not cache.exists():
+            print(f"scoreboard unavailable: {e}")
+            return []
+        games = [tuple(g) for g in json.loads(cache.read_text())]
+        print(f"scoreboard unavailable, using today's cached schedule ({len(games)} games)")
+    return filter_regular_season(games, where="scoreboard")
 
 
 def b2b_teams(con, day: dt.date) -> set:
@@ -80,13 +95,18 @@ def b2b_teams(con, day: dt.date) -> set:
         "WHERE game_date = ? AND game_id LIKE '002%'", [day]).fetchall()}
 
 
-def slate_context(con, season: str, games, today: dt.date | None = None):
+def slate_context(con, season: str, games, today: dt.date | None = None,
+                  view: str = "post", as_of=None):
     """Fit the production model for tonight and assemble per-game inputs.
 
     Returns dict with:
       model      fit_production Predictor (tank primed for tonight's slate)
       comp_view  CompositionModel as-of today (props / departed filter)
-      outs       {game_id: {team_id: OUT set}} (injury feed 'Out' + departed)
+      outs       {game_id: {team_id: {player_id: P(out)}}} for the model (D263)
+      hard_outs  {game_id: {team_id: set}} likely out, for the props printout
+      star_outs  {team_id: set} players a report names as out, for star-out
+      rest_diff  {game_id: home rest - away rest}, for the offset layer
+      report_ts  freshest report used (None on the open view or with no report)
       b2b        {team_id playing yesterday}
       gp         {team_id: completed 002 games entering today} (window flags)
     """
@@ -115,41 +135,24 @@ def slate_context(con, season: str, games, today: dt.date | None = None):
     # the day after the 2025 Cup final) x 2 teams would have been wrongly
     # flagged — small, but it is a parity break and it is free to close.
     yday = b2b_teams(con, today - dt.timedelta(days=1))
-    routs = {}
-    for gd, team, pid in con.execute("""
-        SELECT i.game_date, i.team, p.player_id FROM injury_reports_pit i
-        JOIN (SELECT player_id, lower(first_name||' '||last_name) fn FROM nba_players) p
-          ON p.fn = lower(trim(split_part(i.player,',',2))||' '||trim(split_part(i.player,',',1)))
-        WHERE i.status = 'Out' AND i.game_date = ?""", [today]).fetchall():
-        routs.setdefault(team, set()).add(int(pid))
-    # D171: the PDFs say "LA Clippers"; the old `{full_name: id}` lookup
-    # dropped them, so the LIVE slate has been predicting Clippers games with
-    # an empty injury-report out-set. `team_id_for` resolves the alias.
-    from ..teams import team_id_for
-    outs_by_tid = {}
-    for k, v in routs.items():
-        tid = team_id_for(k)
-        if tid is not None:
-            outs_by_tid[tid] = v
-    last_team = dict(con.execute("""
-        SELECT player_id, arg_max(s.team_id, g.game_date) FROM player_game_stats s
-        JOIN nba_games g ON g.game_id = s.game_id AND g.team_id = s.team_id
-        WHERE s.game_id LIKE '002%' GROUP BY player_id""").fetchall())
+    # D263: availability comes from one module, so the live views and the season
+    # backfill build it identically. See nbapred/availability.py.
+    from ..availability import assemble, rest_diffs
     from ..model.composition import CompositionModel
     comp_view = CompositionModel(con, before=today)
-    outs = {}
-    for gid, hid, aid in games:
-        g_outs = {}
-        for t in (hid, aid):
-            # departed filter: comp roster says team t, but the player's most
-            # recent game was for another team (traded away, lingering in the
-            # 12-day roster window) -> treat as OUT for team t
-            departed = {p for p, info in comp_view.players.items()
-                        if info["team_id"] == t and last_team.get(p, t) != t}
-            g_outs[t] = outs_by_tid.get(t, set()) | departed
-        outs[gid] = g_outs
+    abbrev = dict(con.execute("""SELECT team_id, arg_max(team_abbrev, game_date)
+        FROM nba_games WHERE game_id LIKE '002%' GROUP BY 1""").fetchall())
+    av = assemble(con, today, games, comp_view, abbrev, view=view, as_of=as_of)
+    from ..model.composition import talent_health
+    health = talent_health(con, comp_view, {int(t) for _, h, a in games for t in (h, a)},
+                           today)
+    print("  " + health["line"])
+    outs = av["outs"]
     gp = dict(con.execute("""
         SELECT team_id, count(*) FROM nba_games
         WHERE season = ? AND game_id LIKE '002%' AND wl IS NOT NULL
           AND game_date < ? GROUP BY 1""", [season, today]).fetchall())
-    return dict(model=model, comp_view=comp_view, outs=outs, b2b=yday, gp=gp)
+    return dict(model=model, comp_view=comp_view, outs=outs, b2b=yday, gp=gp,
+                hard_outs=av["hard"], star_outs=av["star"],
+                report_ts=av["report_ts"], rest_diff=rest_diffs(con, today, games),
+                talent_health=health)

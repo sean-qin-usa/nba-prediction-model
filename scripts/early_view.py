@@ -1,0 +1,459 @@
+#!/usr/bin/env python3
+"""EARLY view (D265): paper bets against the first spread a game is offered at.
+
+Separate from the F4 registry: own table (`early_paper`), own rule, nothing here feeds
+or reads bet_paper. PAPER ONLY. Pre-registration: docs/EARLY_VIEW_PREREG.md.
+
+A game is priced once, at the first snapshot inside its window that carries a spread
+from at least MIN_BOOKS books:
+    window = [17:00 ET the day before, tip - 12h]
+The model is the market-blind margin with availability as published by then. The bet is
+the model's side, at the book with the best number for that side.
+    |model - line| >= 5 pts   BOOKED, flat 1 unit           (rule E5)
+    3 <= |model - line| < 5   logged at stake 0             (shadow E3)
+    otherwise                 logged at stake 0             (E0, for the dose-response)
+
+  --scan            live: price any game newly inside its window (--dry: print only)
+  --settle          results, cover, and line captured versus the close
+  --report          scorecard
+  --replay DATE     as-of replay of one past date against a DB snapshot (--db, --out);
+                    writes JSON only
+
+WALK-FORWARD ARM (D291, logged from 2026-11-25, never booked): the same pieces of the
+margin combined with weights fitted on 2007-08..2025-26 (data/spread_piece_weights_wf.json,
+frozen for the season) instead of summed. Columns m_wf, wf_*; printed beside the registered
+arm in --report. The registered E5 rule above is unchanged and stays the primary.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import statistics
+import sys
+import warnings
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+warnings.filterwarnings("ignore")
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
+
+from nbapred.config import RAW_ODDS  # noqa: E402
+
+ET = ZoneInfo("America/New_York")
+UTC = dt.timezone.utc
+EARLY_ODDS = RAW_ODDS.parent / "odds_early"     # scripts/poll_early_lines.py
+MIN_BOOKS = 2
+MIN_LEAD_H = 12.0
+WINDOW_OPENS_ET = 17          # the day before, after the 5PM injury report
+BOOK_AT = 5.0
+SHADOW_AT = 3.0
+MAX_QUOTE_AGE_MIN = 45        # live only: do not book a price we could no longer get
+REPORT_LAG_MIN = 10           # a report counts only if stamped this long before the quote
+SEASON = "2026-27"
+
+SCHEMA = """CREATE TABLE IF NOT EXISTS early_paper (
+    booked_ts TIMESTAMPTZ, quote_ts TIMESTAMPTZ, game_date DATE, home VARCHAR, away VARCHAR,
+    event_id VARCHAR, commence_ts TIMESTAMPTZ, lead_hours DOUBLE, n_books INTEGER,
+    m_model DOUBLE, m_line DOUBLE, edge DOUBLE, bucket VARCHAR, side VARCHAR,
+    book VARCHAR, taken_margin DOUBLE, price_decimal DOUBLE, stake_units DOUBLE,
+    eo_home DOUBLE, eo_away DOUBLE, report_ts TIMESTAMPTZ, detail VARCHAR,
+    m_close DOUBLE, clv_pts DOUBLE, margin_actual INTEGER, outcome INTEGER,
+    pnl_units DOUBLE, settled_ts TIMESTAMPTZ,
+    PRIMARY KEY (game_date, home, away))"""
+COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "commence_ts",
+        "lead_hours", "n_books", "m_model", "m_line", "edge", "bucket", "side", "book",
+        "taken_margin", "price_decimal", "stake_units", "eo_home", "eo_away", "report_ts",
+        "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price"]
+WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
+           ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"))
+WF_WEIGHTS = ROOT / "data" / "spread_piece_weights_wf.json"
+
+
+def wf_weights() -> dict | None:
+    try:
+        return json.loads(WF_WEIGHTS.read_text())
+    except Exception:  # noqa: BLE001 -- the side arm must never stop the registered one
+        return None
+
+
+def wf_margin(c: dict, w: dict) -> float:
+    """Intercept + one weight per piece; `other` is the late-state and absence terms."""
+    x = (c["ff"], c["comp"], c["sched"], c["tank"], c["late"] + c.get("absence", 0.0))
+    return float(w["intercept"] + sum(wi * xi for wi, xi in zip(w["weights"], x)))
+
+
+def _ts(s: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def spread_snapshots(days: list[str]) -> dict:
+    """{(home_name, away_name, tip): [(snapshot_ts, event_id, {book: (home_point,
+    home_price, away_price)})]} from the raw odds log, oldest first."""
+    out: dict = {}
+    paths = [folder / f"{d}.jsonl" for d in days for folder in (RAW_ODDS, EARLY_ODDS)]
+    for path in paths:
+        if not path.exists():
+            continue
+        for line in path.read_text().splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("kind") not in (None, "main") or not isinstance(rec.get("data"), list):
+                continue
+            snap = _ts(rec["snapshot_ts"])
+            for ev in rec["data"]:
+                books = {}
+                for b in ev.get("bookmakers", []):
+                    for m in b.get("markets", []):
+                        if m.get("key") != "spreads":
+                            continue
+                        o = {x["name"]: x for x in m.get("outcomes", [])}
+                        h, a = o.get(ev["home_team"]), o.get(ev["away_team"])
+                        if h and a and h.get("point") is not None:
+                            books[b["key"]] = (float(h["point"]), float(h["price"]),
+                                               float(a["price"]))
+                if books:
+                    key = (ev["home_team"], ev["away_team"], _ts(ev["commence_time"]))
+                    out.setdefault(key, []).append((snap, ev.get("id"), books))
+    for v in out.values():
+        v.sort(key=lambda x: x[0])
+    return out
+
+
+def window(tip: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
+    day_before = tip.astimezone(ET).date() - dt.timedelta(days=1)
+    opens = dt.datetime(day_before.year, day_before.month, day_before.day,
+                        WINDOW_OPENS_ET, tzinfo=ET)
+    return opens, tip - dt.timedelta(hours=MIN_LEAD_H)
+
+
+def first_in_window(snaps: list, tip: dt.datetime):
+    lo, hi = window(tip)
+    for snap, ev, books in snaps:
+        if lo <= snap <= hi and len(books) >= MIN_BOOKS:
+            return snap, ev, books
+    return None
+
+
+def consensus_margin(books: dict) -> float:
+    """Home margin the market expects: minus the median home spread."""
+    return -statistics.median(p for p, _, _ in books.values())
+
+
+def choose(m_model: float, books: dict) -> dict:
+    """Side, bucket and the best number for that side."""
+    m_line = consensus_margin(books)
+    edge = m_model - m_line
+    side = "home" if edge > 0 else "away"
+    if side == "home":      # most points for the home side, then the best price
+        book, (pt, hp, _ap) = max(books.items(), key=lambda kv: (kv[1][0], kv[1][1]))
+        taken, price = -pt, hp          # home must win by more than `taken`
+    else:                   # the away side gets -home_point; want home_point smallest
+        book, (pt, _hp, ap) = min(books.items(), key=lambda kv: (kv[1][0], -kv[1][2]))
+        taken, price = -pt, ap          # home must win by less than `taken`
+    a = abs(edge)
+    bucket = "E5" if a >= BOOK_AT else "E3" if a >= SHADOW_AT else "E0"
+    return dict(m_line=m_line, edge=edge, side=side, book=book, taken_margin=taken,
+                price=price, bucket=bucket, stake=1.0 if bucket == "E5" else 0.0)
+
+
+def settle_one(side: str, taken: float, price: float, stake: float, margin: int,
+               m_close: float | None) -> dict:
+    """outcome 1 win / 0 loss / None push. clv_pts > 0 means the close moved our way."""
+    diff = (margin - taken) if side == "home" else (taken - margin)
+    outcome = None if diff == 0 else int(diff > 0)
+    pnl = 0.0 if outcome is None or not stake else stake * (price - 1) if outcome else -stake
+    clv = None if m_close is None else (m_close - taken if side == "home" else taken - m_close)
+    return dict(outcome=outcome, pnl=pnl, clv_pts=clv)
+
+
+def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set) -> dict:
+    """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf)}.
+    `games` = [(key, home_id, away_id)]; `played_prev` = teams that play the day before.
+    Each game sees only reports stamped REPORT_LAG_MIN before ITS OWN quote, so the
+    model never knows more than the price it is compared with."""
+    from nbapred.availability import assemble
+    from nbapred.model.composition import CompositionModel
+    from nbapred.model.production import fit_production
+    from nbapred.model.tanking import get_tank_model
+    get_tank_model(con, virtual_games=[(SEASON, t, day) for _, h, a in games for t in (h, a)])
+    model = fit_production(con, SEASON, before=day)
+    comp = CompositionModel(con, before=day)
+    wf = wf_weights()
+    abbrev = dict(con.execute("""SELECT team_id, arg_max(team_abbrev, game_date)
+        FROM nba_games WHERE game_id LIKE '002%' GROUP BY 1""").fetchall())
+    out = {}
+    for key, h, a in games:
+        as_of = quote_ts[key] - dt.timedelta(minutes=REPORT_LAG_MIN)
+        av = assemble(con, day, [(key, h, a)], comp, abbrev, view="post", as_of=as_of)
+        o = av["outs"][key]
+        m = model.margin(h, a, o.get(h), o.get(a), day, h in played_prev, a in played_prev)
+        try:
+            m_wf = wf_margin(model.margin_components(h, a, o.get(h), o.get(a), day,
+                                                     h in played_prev, a in played_prev), wf)
+        except Exception:  # noqa: BLE001 -- side arm only
+            m_wf = None
+        out[(h, a)] = (float(m), sum(o.get(h, {}).values()), sum(o.get(a, {}).values()),
+                       av["report_ts"], m_wf)
+    return out
+
+
+def _teams():
+    from nba_api.stats.static import teams as T
+    t = T.get_teams()
+    return ({x["full_name"]: x["id"] for x in t}, {x["id"]: x["abbreviation"] for x in t})
+
+
+def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
+    m, eo_h, eo_a, rts, m_wf = priced
+    w = choose(m_wf, books) if m_wf is not None else None
+    return [now, snap, tip.astimezone(ET).date(), home_ab, away_ab, ev, tip,
+            (tip - snap).total_seconds() / 3600, len(books), m, c["m_line"], c["edge"],
+            c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"], c["stake"],
+            eo_h, eo_a, rts, "stack=D265", m_wf] + (
+                [w["bucket"], w["side"], w["book"], w["taken_margin"], w["price"]] if w
+                else [None] * 5)
+
+
+def scan(dry: bool = False) -> int:
+    """`dry` prints what would be logged and writes nothing."""
+    import bet_engine as be
+    now = dt.datetime.now(UTC)
+    today = now.astimezone(ET).date()
+    days = [str(today + dt.timedelta(days=k)) for k in (-2, -1, 0, 1)]
+    snaps = spread_snapshots(days)
+    name2id, id2ab = _teams()
+    con = be._connect(read_only=True)
+    try:
+        have = {(str(r[0]), r[1], r[2]) for r in con.execute(
+            "SELECT game_date, home, away FROM early_paper").fetchall()}
+    except Exception:  # noqa: BLE001 -- first run
+        have = set()
+    todo = []
+    for (hn, an, tip), s in snaps.items():
+        h, a = name2id.get(hn), name2id.get(an)
+        gd = tip.astimezone(ET).date()
+        if h is None or a is None or (str(gd), id2ab[h], id2ab[a]) in have:
+            continue
+        lo, hi = window(tip)
+        snap, ev, books = s[-1]
+        age = (now - snap).total_seconds() / 60
+        if not (lo <= now <= hi) or len(books) < MIN_BOOKS or age > MAX_QUOTE_AGE_MIN:
+            continue
+        todo.append((gd, h, a, tip, snap, ev, books))
+    if not todo:
+        con.close()
+        print(f"[EARLY] nothing newly in window ({len(have)} games on record)")
+        return 0
+    rows = []
+    for gd in sorted({t[0] for t in todo}):
+        batch = [t for t in todo if t[0] == gd]
+        prev = gd - dt.timedelta(days=1)
+        played_prev = {r[0] for r in con.execute("""SELECT DISTINCT team_id FROM nba_games
+            WHERE game_date = ? AND game_id LIKE '002%'""", [prev]).fetchall()}
+        for (hn, an, tip) in snaps:      # the schedule itself, when results are not in yet
+            if tip.astimezone(ET).date() == prev:
+                played_prev |= {name2id.get(hn), name2id.get(an)}
+        priced = price_games(con, gd, [((h, a), h, a) for _, h, a, *_ in batch],
+                             {(h, a): snap for _, h, a, _t, snap, *_ in batch}, played_prev)
+        for _gd, h, a, tip, snap, ev, books in batch:
+            c = choose(priced[(h, a)][0], books)
+            rows.append(_row(now, snap, ev, tip, books, c, priced[(h, a)], id2ab[h], id2ab[a]))
+            print(f"  [EARLY] {id2ab[a]}@{id2ab[h]} {gd} model {priced[(h, a)][0]:+.1f} line "
+                  f"{c['m_line']:+.1f} edge {c['edge']:+.1f} -> {c['bucket']} {c['side']} "
+                  f"{c['taken_margin']:+.1f} @{c['price']:.2f} {c['book']} k={len(books)} "
+                  f"lead {(tip - snap).total_seconds() / 3600:.0f}h"
+                  + ("" if rows[-1][22] is None else
+                     f" | wf {rows[-1][22]:+.1f} -> {rows[-1][23]} {rows[-1][24]}"))
+    con.close()
+    if dry:
+        print(f"[EARLY] DRY RUN: {len(rows)} games priced, "
+              f"{sum(r[17] > 0 for r in rows)} would be booked, nothing written")
+        return len(rows)
+    w = be._write_retry()
+    w.execute(SCHEMA)
+    for col, typ in WF_COLS:
+        w.execute(f"ALTER TABLE early_paper ADD COLUMN IF NOT EXISTS {col} {typ}")
+    w.executemany("INSERT OR IGNORE INTO early_paper (" + ",".join(COLS) + ") VALUES ("
+                  + ",".join("?" * len(COLS)) + ")", rows)
+    w.close()
+    print(f"[EARLY] logged {len(rows)} games, {sum(r[17] > 0 for r in rows)} booked")
+    return len(rows)
+
+
+def settle() -> int:
+    import bet_engine as be
+    today = dt.datetime.now(ET).date()
+    con = be._connect(read_only=True)
+    try:
+        open_rows = con.execute("""SELECT game_date, home, away, side, taken_margin,
+            price_decimal, stake_units, commence_ts FROM early_paper
+            WHERE settled_ts IS NULL AND game_date < ?""", [today]).fetchall()
+    except Exception:  # noqa: BLE001
+        open_rows = []
+    if not open_rows:
+        con.close()
+        print("[EARLY] nothing to settle")
+        return 0
+    name2id, id2ab = _teams()
+    ab2name = {id2ab[i]: n for n, i in name2id.items()}
+    days = sorted({str(r[0] + dt.timedelta(days=k)) for r in open_rows for k in (-1, 0, 1)})
+    snaps = spread_snapshots(days)
+    ups = []
+    for gd, home, away, side, taken, price, stake, tip in open_rows:
+        res = con.execute("""SELECT max(CASE WHEN is_home THEN pts END),
+                max(CASE WHEN NOT is_home THEN pts END) FROM nba_games
+            WHERE game_date = ? AND game_id LIKE '002%' AND wl IS NOT NULL
+              AND matchup LIKE ?""", [gd, f"%{away}%{home}%"]).fetchone()
+        if not res or res[0] is None or res[1] is None:
+            res = con.execute("""SELECT max(CASE WHEN h.is_home THEN h.pts END), max(a.pts)
+                FROM nba_games h JOIN nba_games a USING (game_id)
+                WHERE h.game_date = ? AND h.game_id LIKE '002%' AND h.wl IS NOT NULL
+                  AND h.is_home AND NOT a.is_home AND h.team_abbrev = ? AND a.team_abbrev = ?""",
+                              [gd, home, away]).fetchone()
+        if not res or res[0] is None or res[1] is None:
+            continue
+        margin = int(res[0] - res[1])
+        m_close = None
+        for (hn, an, t), s in snaps.items():
+            if hn == ab2name.get(home) and an == ab2name.get(away) and \
+                    abs((t - tip).total_seconds()) < 12 * 3600:
+                pre = [x for x in s if x[0] < t and len(x[2]) >= MIN_BOOKS]
+                if pre:
+                    m_close = consensus_margin(pre[-1][2])
+        r = settle_one(side, taken, price, stake, margin, m_close)
+        ups.append([m_close, r["clv_pts"], margin, r["outcome"], r["pnl"],
+                    dt.datetime.now(UTC), gd, home, away])
+    con.close()
+    if ups:
+        w = be._write_retry()
+        w.executemany("""UPDATE early_paper SET m_close=?, clv_pts=?, margin_actual=?,
+            outcome=?, pnl_units=?, settled_ts=? WHERE game_date=? AND home=? AND away=?""", ups)
+        w.close()
+    print(f"[EARLY] settled {len(ups)}/{len(open_rows)}")
+    return len(ups)
+
+
+def report() -> None:
+    import bet_engine as be
+    con = be._connect(read_only=True)
+    try:
+        rows = con.execute("""SELECT bucket, count(*), count(outcome),
+            avg(outcome), sum(pnl_units), sum(stake_units) FILTER (WHERE settled_ts IS NOT NULL),
+            avg(clv_pts), count(clv_pts), avg(lead_hours), avg(n_books)
+            FROM early_paper GROUP BY 1 ORDER BY 1 DESC""").fetchall()
+    except Exception:  # noqa: BLE001
+        rows = []
+    try:
+        arm = con.execute("""SELECT bucket, side, wf_bucket, wf_side, wf_taken, wf_price,
+            margin_actual, m_close FROM early_paper WHERE m_wf IS NOT NULL""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        arm = []
+    con.close()
+    print("EARLY VIEW (D265). PAPER. Primary read: line captured vs the close, in points.")
+    print("Cover rate needs several seasons; do not judge the rule on it this year.")
+    print(f"{'bucket':7}{'games':>6}{'graded':>7}{'cover%':>8}{'PnL(u)':>8}{'staked':>7}"
+          f"{'CLVpts':>8}{'n_clv':>6}{'lead_h':>7}{'books':>6}")
+    for b, n, ng, cov, pnl, st, clv, nc, lead, k in rows:
+        print(f"{b:7}{n:6}{ng:7}{(100 * cov if cov is not None else float('nan')):8.1f}"
+              f"{(pnl or 0):8.2f}{(st or 0):7.1f}{(clv if clv is not None else float('nan')):8.2f}"
+              f"{nc:6}{lead:7.1f}{k:6.1f}")
+    _report_wf(arm)
+
+
+def _report_wf(arm: list) -> None:
+    """WALK-FORWARD ARM (D291): what the E5 rule would have booked with the pieces
+    re-weighted. Logged only; the registered arm above is the one that is read."""
+    if not arm:
+        return
+    e5 = [r for r in arm if r[2] == "E5"]
+    done = [settle_one(r[3], r[4], r[5], 1.0, r[6], r[7]) for r in e5 if r[6] is not None]
+    won = sum(x["outcome"] == 1 for x in done); lost = sum(x["outcome"] == 0 for x in done)
+    clv = [x["clv_pts"] for x in done if x["clv_pts"] is not None]
+    both = sum(r[0] == "E5" and r[1] == r[3] for r in e5)
+    print(f"WALK-FORWARD ARM (D291, logged since 2026-11-25, never booked): {len(arm)} games, "
+          f"{len(e5)} at 5+ ({both} also booked by the registered arm, "
+          f"{sum(r[0] == 'E5' for r in arm)} registered E5 in the same games)")
+    print(f"  settled {won}-{lost}, {sum(x['pnl'] for x in done):+.2f}u, line captured "
+          f"{(sum(clv) / len(clv) if clv else float('nan')):+.2f} pts (n={len(clv)})")
+
+
+def replay(ds: str, db: str, out_dir: str) -> None:
+    """As-of replay: tables as they stood the morning of the day before, reports and
+    lines as published by the first snapshot in the window."""
+    import duckdb
+    from d263_season_backfill import catalog
+    from nbapred.model import tanking
+    d = dt.date.fromisoformat(ds)
+    name2id, id2ab = _teams()
+    snaps = spread_snapshots([str(d + dt.timedelta(days=k)) for k in (-2, -1, 0, 1)])
+    src = duckdb.connect(db, read_only=True)
+    res = {(int(h), int(a)): int(hp - ap) for h, a, hp, ap in src.execute("""
+        SELECT x.team_id, y.team_id, x.pts, y.pts FROM nba_games x JOIN nba_games y USING (game_id)
+        WHERE x.game_date = ? AND x.game_id LIKE '002%' AND x.is_home AND NOT y.is_home""",
+                                                                            [d]).fetchall()}
+    played_prev = {int(r[0]) for r in src.execute("""SELECT DISTINCT team_id FROM nba_games
+        WHERE game_date = ? AND game_id LIKE '002%'""", [d - dt.timedelta(days=1)]).fetchall()}
+    src.close()
+    picked = []
+    for (hn, an, tip), s in snaps.items():
+        h, a = name2id.get(hn), name2id.get(an)
+        if tip.astimezone(ET).date() != d or (h, a) not in res:
+            continue
+        f = first_in_window(s, tip)
+        if f:
+            pre = [x for x in s if x[0] < tip and len(x[2]) >= MIN_BOOKS]
+            morning = [x for x in pre if (tip - x[0]).total_seconds() / 3600 >= 6]
+            picked.append((h, a, tip, f, consensus_margin(pre[-1][2]),
+                           consensus_margin(morning[-1][2]) if morning else None))
+    rows = []
+    if picked:
+        tanking._CACHE.clear()
+        con = catalog(db, d - dt.timedelta(days=1))
+        con.execute(f"""CREATE OR REPLACE VIEW injury_reports AS
+            SELECT * FROM src.main.injury_reports WHERE game_date <= DATE '{d}'""")
+        priced = price_games(con, d, [((h, a), h, a) for h, a, *_ in picked],
+                             {(h, a): f[0] for h, a, _t, f, *_ in picked}, played_prev)
+        con.close()
+        for h, a, tip, (snap, ev, books), m_close, m_morning in picked:
+            c = choose(priced[(h, a)][0], books)
+            r = settle_one(c["side"], c["taken_margin"], c["price"], c["stake"], res[(h, a)], m_close)
+            if priced[(h, a)][4] is not None:      # D291 side arm, replayed beside the registered one
+                cw = choose(priced[(h, a)][4], books)
+                rw = settle_one(cw["side"], cw["taken_margin"], cw["price"], cw["stake"], res[(h, a)], m_close)
+                r = {**r, "m_wf": priced[(h, a)][4], **{f"wf_{k}": v for k, v in {**cw, **rw}.items()}}
+            rows.append(dict(game_date=ds, home=id2ab[h], away=id2ab[a], quote_ts=str(snap),
+                             lead_hours=(tip - snap).total_seconds() / 3600, n_books=len(books),
+                             m_model=priced[(h, a)][0], m_close=m_close, m_morning=m_morning,
+                             margin=res[(h, a)], eo_home=priced[(h, a)][1],
+                             eo_away=priced[(h, a)][2], report_ts=str(priced[(h, a)][3]),
+                             **c, **r))
+    json.dump(rows, open(f"{out_dir}/early_{ds}.json", "w"), default=str)
+    print(ds, len(rows), sum(r["bucket"] == "E5" for r in rows), flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scan", action="store_true")
+    ap.add_argument("--dry", action="store_true", help="with --scan: print, write nothing")
+    ap.add_argument("--settle", action="store_true")
+    ap.add_argument("--report", action="store_true")
+    ap.add_argument("--replay", metavar="DATE")
+    ap.add_argument("--db")
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    if a.replay:
+        replay(a.replay, a.db, a.out)
+    if a.scan:
+        scan(dry=a.dry)
+    if a.settle:
+        settle()
+    if a.report:
+        report()
+
+
+if __name__ == "__main__":
+    main()

@@ -80,17 +80,18 @@ def test_trimming_never_drops_open_or_close():
             sum(t.prio == CLOSE for t in targets(tips)), allowance
 
 
-def test_trimming_order_is_extra_then_the_shallowest_marks():
+def test_trimming_order_is_the_shallowest_marks_then_extra():
     tips = _night(19, 22)
     full = plan(tips, allowance=None)
     assert any(t.extra for t in full)
 
-    # extras are a market upgrade, so they go before any call is dropped
+    # D263: the OPEN h2h outlives every intraday call. It is the day's only multi-book
+    # moneyline, and losing it left the whole 2026-11-02 slate unpriced.
     tight = plan(tips, allowance=cost(full, 1, 2) - 1)
-    assert not any(t.extra for t in tight)
-    assert len(tight) == len(full)
+    assert any(t.extra for t in tight)
+    assert len(tight) < len(full)
 
-    # then T4H (the 76% mark) before T2H, and T2H before T1H (the 91% mark)
+    # T4H (the 76% mark) before T2H, and T2H before T1H (the 91% mark)
     order = []
     for a in range(cost(full, 1, 2), 0, -1):
         got = {t.prio for t in plan(tips, allowance=a)}

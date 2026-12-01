@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from .composition import CompositionModel, ROSTER_DAYS
+from .composition import CompositionModel, ROSTER_DAYS, unrated_talent
 
 
 def _ref_date(before: dt.date | None) -> dt.date:
@@ -152,13 +152,17 @@ class OctoberBridge:
         self.trail_seasons = trail_seasons
         self.trail_floor = floor
         self.contrib: dict[int, tuple[int, float]] = {
-            int(p): (int(t), float(darko.get(p, 0.0)) * float(trail[p]) / 48.0)
+            int(p): (int(t), float(darko.get(p, unrated_talent(before))) * float(trail[p]) / 48.0)
             for p, t in assign.items() if p in trail}
 
-    def strength(self, team_id: int, out: set | None = None) -> float:
-        out = out or set()
-        return sum(c for p, (t, c) in self.contrib.items()
-                   if t == team_id and p not in out)
+    def strength(self, team_id: int, out=None) -> float:
+        """`out` is a set (hard) or {player_id: P(out)} (soft, D263), as in
+        CompositionModel.strength."""
+        out = out or {}
+        if not isinstance(out, dict):
+            out = {p: 1.0 for p in out}
+        return sum(c * (1.0 - out.get(p, 0.0)) for p, (t, c) in self.contrib.items()
+                   if t == team_id)
 
     def margin(self, home_id: int, away_id: int, out_home: set | None = None,
                out_away: set | None = None) -> float:
