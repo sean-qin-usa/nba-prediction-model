@@ -23,6 +23,12 @@ WALK-FORWARD ARM (D291, logged from 2026-11-25, never booked): the same pieces o
 margin combined with weights fitted on 2007-08..2025-26 (data/spread_piece_weights_wf.json,
 frozen for the season) instead of summed. Columns m_wf, wf_*; printed beside the registered
 arm in --report. The registered E5 rule above is unchanged and stays the primary.
+
+ABSENCE MARK (D300, prereg amendment 2, logged from 2026-12-02, never booked, changes no
+bet): each priced game also stores the weighted absence piece of the walk-forward margin
+(abs_home, home points) and whether it pushes WITH or AGAINST that arm's disagreement with
+the line (abs_push = abs_home * sign(m_wf - line); "against" at -0.5 or below, "with" at
++0.5 or above, "neutral" between). Scored separately in --report.
 """
 from __future__ import annotations
 
@@ -65,9 +71,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS early_paper (
 COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "commence_ts",
         "lead_hours", "n_books", "m_model", "m_line", "edge", "bucket", "side", "book",
         "taken_margin", "price_decimal", "stake_units", "eo_home", "eo_away", "report_ts",
-        "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price"]
+        "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price",
+        "abs_home", "abs_push", "abs_flag"]
 WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
-           ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"))
+           ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"),
+           ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"))
+ABS_AT = 0.5                  # points; frozen for 2026-27 (prereg amendment 2)
 WF_WEIGHTS = ROOT / "data" / "spread_piece_weights_wf.json"
 
 
@@ -82,6 +91,19 @@ def wf_margin(c: dict, w: dict) -> float:
     """Intercept + one weight per piece; `other` is the late-state and absence terms."""
     x = (c["ff"], c["comp"], c["sched"], c["tank"], c["late"] + c.get("absence", 0.0))
     return float(w["intercept"] + sum(wi * xi for wi, xi in zip(w["weights"], x)))
+
+
+def abs_piece(c: dict, w: dict) -> float:
+    """The absence piece of the walk-forward margin, in home points (weight times term)."""
+    return float(w["weights"][4] * (c["late"] + c.get("absence", 0.0)))
+
+
+def abs_mark(abs_home: float | None, gap: float | None) -> tuple:
+    """(push, flag): the absence piece signed by the direction of `gap` (model - line)."""
+    if abs_home is None or gap is None or gap == 0:
+        return None, None
+    push = abs_home if gap > 0 else -abs_home
+    return push, "against" if push <= -ABS_AT else "with" if push >= ABS_AT else "neutral"
 
 
 def _ts(s: str) -> dt.datetime:
@@ -171,7 +193,7 @@ def settle_one(side: str, taken: float, price: float, stake: float, margin: int,
 
 
 def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set) -> dict:
-    """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf)}.
+    """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf, abs_home)}.
     `games` = [(key, home_id, away_id)]; `played_prev` = teams that play the day before.
     Each game sees only reports stamped REPORT_LAG_MIN before ITS OWN quote, so the
     model never knows more than the price it is compared with."""
@@ -192,12 +214,13 @@ def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set
         o = av["outs"][key]
         m = model.margin(h, a, o.get(h), o.get(a), day, h in played_prev, a in played_prev)
         try:
-            m_wf = wf_margin(model.margin_components(h, a, o.get(h), o.get(a), day,
-                                                     h in played_prev, a in played_prev), wf)
-        except Exception:  # noqa: BLE001 -- side arm only
-            m_wf = None
+            pieces = model.margin_components(h, a, o.get(h), o.get(a), day,
+                                             h in played_prev, a in played_prev)
+            m_wf, ab = wf_margin(pieces, wf), abs_piece(pieces, wf)
+        except Exception:  # noqa: BLE001 -- side arms only
+            m_wf = ab = None
         out[(h, a)] = (float(m), sum(o.get(h, {}).values()), sum(o.get(a, {}).values()),
-                       av["report_ts"], m_wf)
+                       av["report_ts"], m_wf, ab)
     return out
 
 
@@ -208,14 +231,15 @@ def _teams():
 
 
 def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
-    m, eo_h, eo_a, rts, m_wf = priced
+    m, eo_h, eo_a, rts, m_wf, ab = priced
     w = choose(m_wf, books) if m_wf is not None else None
+    push, flag = abs_mark(ab, w["edge"] if w else None)
     return [now, snap, tip.astimezone(ET).date(), home_ab, away_ab, ev, tip,
             (tip - snap).total_seconds() / 3600, len(books), m, c["m_line"], c["edge"],
             c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"], c["stake"],
             eo_h, eo_a, rts, "stack=D265", m_wf] + (
                 [w["bucket"], w["side"], w["book"], w["taken_margin"], w["price"]] if w
-                else [None] * 5)
+                else [None] * 5) + [ab, push, flag]
 
 
 def scan(dry: bool = False) -> int:
@@ -267,7 +291,9 @@ def scan(dry: bool = False) -> int:
                   f"{c['taken_margin']:+.1f} @{c['price']:.2f} {c['book']} k={len(books)} "
                   f"lead {(tip - snap).total_seconds() / 3600:.0f}h"
                   + ("" if rows[-1][22] is None else
-                     f" | wf {rows[-1][22]:+.1f} -> {rows[-1][23]} {rows[-1][24]}"))
+                     f" | wf {rows[-1][22]:+.1f} -> {rows[-1][23]} {rows[-1][24]}")
+                  + ("" if rows[-1][30] is None else
+                     f" | absences {rows[-1][29]:+.2f} {rows[-1][30]}"))
     con.close()
     if dry:
         print(f"[EARLY] DRY RUN: {len(rows)} games priced, "
@@ -352,6 +378,12 @@ def report() -> None:
             margin_actual, m_close FROM early_paper WHERE m_wf IS NOT NULL""").fetchall()
     except Exception:  # noqa: BLE001 -- columns not added yet
         arm = []
+    try:
+        mark = con.execute("""SELECT abs_flag, abs_home, m_wf, m_line, m_close, margin_actual,
+            wf_side, wf_taken, wf_price, bucket, side, taken_margin, price_decimal, edge
+            FROM early_paper WHERE abs_home IS NOT NULL AND m_wf IS NOT NULL""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        mark = []
     con.close()
     print("EARLY VIEW (D265). PAPER. Primary read: line captured vs the close, in points.")
     print("Cover rate needs several seasons; do not judge the rule on it this year.")
@@ -362,6 +394,39 @@ def report() -> None:
               f"{(pnl or 0):8.2f}{(st or 0):7.1f}{(clv if clv is not None else float('nan')):8.2f}"
               f"{nc:6}{lead:7.1f}{k:6.1f}")
     _report_wf(arm)
+    _report_abs(mark)
+
+
+def _report_abs(mark: list) -> None:
+    """ABSENCE MARK (D300, amendment 2). Declared read: points of line move, and of result,
+    per point of the walk-forward gap, in games where the absence piece pushes with the gap
+    against games where it pushes against it. Logged only."""
+    if not mark:
+        return
+    print("ABSENCE MARK (D300, logged since 2026-12-02, never booked). Walk-forward arm's side, "
+          "all priced games:")
+    print(f"  {'absences':9}{'games':>6}{'closed':>7}{'move/pt':>8}{'graded':>7}{'result/pt':>10}"
+          f"{'cover%':>8}{'CLVpts':>8}{'at 3+':>6}{'cover%':>8}{'reg E5':>7}")
+    for flag in ("against", "neutral", "with"):
+        g = [r for r in mark if r[0] == flag]
+        gap = lambda r: r[2] - r[3]                                        # noqa: E731
+        cl = [r for r in g if r[4] is not None]
+        gr = [r for r in g if r[5] is not None]
+        sl = lambda rows, k: (sum(gap(r) * (r[k] - r[3]) for r in rows)   # noqa: E731
+                              / sum(gap(r) ** 2 for r in rows)) if rows else float("nan")
+        st = [settle_one(r[6], r[7], r[8], 1.0, r[5], r[4]) for r in gr]
+        cov = lambda xs: (100 * sum(x["outcome"] == 1 for x in xs)        # noqa: E731
+                          / max(1, sum(x["outcome"] is not None for x in xs)))
+        clv = [x["clv_pts"] for x in st if x["clv_pts"] is not None]
+        big = [x for x, r in zip(st, gr) if abs(gap(r)) >= SHADOW_AT]
+        # the REGISTERED arm's own booked bets, marked by its own side
+        reg = [r for r in mark if r[9] == "E5" and r[5] is not None
+               and abs_mark(r[1], r[13])[1] == flag]
+        rs = [settle_one(r[10], r[11], r[12], 1.0, r[5], r[4]) for r in reg]
+        print(f"  {flag:9}{len(g):6}{len(cl):7}{sl(cl, 4):8.2f}{len(gr):7}{sl(gr, 5):10.2f}"
+              f"{cov(st):8.1f}{(sum(clv) / len(clv) if clv else float('nan')):8.2f}"
+              f"{len(big):6}{cov(big):8.1f}"
+              f"{sum(x['outcome'] == 1 for x in rs):>5}-{sum(x['outcome'] == 0 for x in rs)}")
 
 
 def _report_wf(arm: list) -> None:
@@ -425,6 +490,8 @@ def replay(ds: str, db: str, out_dir: str) -> None:
                 cw = choose(priced[(h, a)][4], books)
                 rw = settle_one(cw["side"], cw["taken_margin"], cw["price"], cw["stake"], res[(h, a)], m_close)
                 r = {**r, "m_wf": priced[(h, a)][4], **{f"wf_{k}": v for k, v in {**cw, **rw}.items()}}
+                push, flag = abs_mark(priced[(h, a)][5], cw["edge"])
+                r = {**r, "abs_home": priced[(h, a)][5], "abs_push": push, "abs_flag": flag}
             rows.append(dict(game_date=ds, home=id2ab[h], away=id2ab[a], quote_ts=str(snap),
                              lead_hours=(tip - snap).total_seconds() / 3600, n_books=len(books),
                              m_model=priced[(h, a)][0], m_close=m_close, m_morning=m_morning,
