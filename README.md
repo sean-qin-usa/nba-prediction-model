@@ -23,7 +23,7 @@ Every season is scored with weights learned only from the seasons before it, inc
 
 ## This season, 2026-27
 
-Paper bets logged as they happened, through December 4 (326 games played), with no real money staked.
+Paper bets logged as they happened, through December 5 (328 games played), with no real money staked.
 
 | Bet type | Record | Win rate | Units | Per bet | Beat the close by |
 |---|---|---|---|---|---|
