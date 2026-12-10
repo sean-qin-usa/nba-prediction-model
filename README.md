@@ -23,15 +23,15 @@ Every season is scored with weights learned only from the seasons before it, inc
 
 ## This season, 2026-27
 
-Paper bets logged as they happened, through December 6 (335 games played), with no real money staked.
+Paper bets logged as they happened, through December 8 (341 games played), with no real money staked.
 
 | Bet type | Record | Win rate | Units | Per bet | Beat the close by |
 |---|---|---|---|---|---|
-| Totals (since Nov 16) | 10-8 | 55.6% | +1.17 | +0.07 | -0.7 points |
+| Totals (since Nov 16) | 11-10 | 52.4% | +0.08 | +0.00 | -0.8 points |
 | Day-before spread (since Nov 16) | 5-5 | 50.0% | -0.46 | -0.05 | +0.5 points |
-| Moneyline (since Oct 21) | 209-74 | 73.9% | +12.32 | +0.04 | none |
+| Moneyline (since Oct 21) | 216-74 | 74.5% | +15.79 | +0.05 | none |
 
-Break-even is 52.4% for totals and spreads and 71.3% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
+Break-even is 52.4% for totals and spreads and 71.2% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
 
 ## Pages
 
