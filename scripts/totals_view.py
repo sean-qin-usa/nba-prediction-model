@@ -12,6 +12,12 @@ offset (nbapred/market/totals.py), read against the line on screen.
     everything else                                       logged at stake 0     (T0 / LATE)
 
   --scan [--dry]   price any total newly on screen
+
+LOOKING AHEAD (D303, 2026-12-09). The backtest bets the opening total, and totals post at any hour of
+the day before (sometimes two days before). Until now nothing polled tomorrow's games between midnight
+and 12:15pm ET, so a total posted in those hours was first seen after it had moved. Every scan now
+polls ESPN for tomorrow and the day after first (at most once every 20 minutes). The rule itself is
+unchanged: one price per game, at the first poll that shows its total.
   --settle         results and line captured versus the close
   --report         scorecard
 """
@@ -43,6 +49,8 @@ MIN_LEAD_H = 12.0
 BOOK_AT, SHADOW_AT = 2.0, 1.0
 SIZED_CAP = 2.5               # D268 parallel arm: stake = gap / BOOK_AT, capped
 MAX_QUOTE_AGE_MIN = 45
+AHEAD_STATE = ROOT / "data" / "raw" / "espn" / "ahead_poll.json"
+AHEAD_EVERY_MIN = 20
 DEFAULT_PRICE = 1.909
 ABBREV = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS",
           "PHO": "PHX"}
@@ -192,9 +200,32 @@ def _backfill_refit(w) -> int:
     return len(rows)
 
 
+def poll_ahead(now: dt.datetime) -> int:
+    """Poll ESPN for tomorrow and the day after, so a total is seen when it posts and not at the
+    first scheduled poll of the afternoon. Skipped if done in the last AHEAD_EVERY_MIN minutes.
+    Never raises: a failed poll leaves the scan to work from the log as before."""
+    try:
+        last = dt.datetime.fromisoformat(json.loads(AHEAD_STATE.read_text())["ts"])
+        if (now - last).total_seconds() < AHEAD_EVERY_MIN * 60:
+            return 0
+    except (OSError, ValueError, KeyError):
+        pass
+    n = 0
+    try:
+        from nbapred.ingest.espn_lines import poll_once
+        today = now.astimezone(ET).date()
+        for k in (1, 2):
+            n += poll_once((today + dt.timedelta(days=k)).strftime("%Y%m%d"))
+        AHEAD_STATE.write_text(json.dumps({"ts": now.isoformat(), "events_with_odds": n}))
+    except Exception as ex:  # noqa: BLE001
+        print(f"[TOTALS] look-ahead poll failed: {str(ex)[:120]}")
+    return n
+
+
 def scan(dry: bool = False) -> int:
     import bet_engine as be
     now = dt.datetime.now(UTC)
+    poll_ahead(now)
     ev = espn_totals()
     con = be._connect(read_only=True)
     try:
