@@ -10,13 +10,14 @@ ROI is per bet: it is profit divided by the amount staked, so +6% means each 1-u
 
 Cover rate is the share of bets won, and at -110 the break-even is 52.4%.
 
-Everything here assumes the opening line is actually bet, which has not been shown live.
+Unless a table says otherwise, everything here assumes the opening line is actually bet; [what survives at later prices](#what-survives-at-later-prices) grades the two main rules without that assumption.
 
 ## Summary
 
 | Strategy | Bets per season | Cover | ROI per bet | Season return at 1% stakes | Status |
 |---|---|---|---|---|---|
-| Spread, model gap 2+ points | 58 | 56.3% | +7.4% | +4.3% | Backtest only |
+| Spread, market-blind model 5+ points from the opener | 80 | 55.8% | +6.5% | +5.2% | The rule the live view runs; holds at the close |
+| Spread, corrected margin 2+ points (a stricter cut of the same bets) | 58 | 56.3% | +7.4% | +4.3% | Backtest only |
 | Totals, model gap 2+ points | 147 | 54.5% | +4.1% | +6.1% | Passed a pre-declared test |
 | Totals, model gap 3+ points | 37 | 61.5% | +17.4% | +6.5% | Backtest only; the cut was made after the results |
 | Totals, gap 2+ rule on 2007-12 (never tuned on) | 109 | 53.8% | +2.6% | +2.9% | Holdout |
@@ -42,6 +43,23 @@ All of the rules combined into one engine, tested on seasons it had not seen, ar
 The opening line for a game is posted the evening before it, while that night's games are still being played, so a bet at the opener cannot know how those games went. Both models are now scored that way, with ratings, recent form and the totals model's inputs all stopping one night earlier. Until November 26 the backtest let them see the previous night's results, and removing that took the totals rule from 55.3% on 2,380 bets to 54.5% on 2,057 and the spread rule from 56.9% on 829 to 56.3% on 814.
 
 Nearly all of the totals loss sits in games where one of the teams had played the night before: there the rule fell from 55.5% to 52.6%, while in the other games it stayed at 55%. The live views were never affected, because they can only use what is in the database when they look, and their coefficients were left as frozen.
+
+## What survives at later prices
+
+An opening number is not always there to be bet, so each rule is graded again at worse prices: with a cap on how many points of line movement a bet may capture, and at the closing line, where it captures none. The bets themselves do not change; only the number they are graded against does.
+
+| Graded at | Spread, market-blind 5+ | Totals, gap 2+ |
+|---|---|---|
+| The opening line | 55.8% (623-494), +6.5% per unit | 54.5% (1,122-935), +4.1% |
+| At most 2 points of line movement | 54.3%, +3.6% | 52.4%, 0.0% |
+| At most 1 point of line movement | 53.6%, +2.4% | 50.9%, -2.7% |
+| The closing line | 53.7% (602-519), +2.5% | 51.4% (1,057-998), -1.8% |
+
+The spread rule loses a little over half of its return when the opening number is taken away and keeps the rest, which means part of what it knows is about the result and not only about where the line will go. At the close it is one standard error above break-even, and 8 of 14 seasons still make money against 13 of 14 at the opener. The totals rule has nothing left: all of its return is line movement, and three quarters of that comes from the quarter of bets whose line moved 4 or more points. That is why the spread rule is the headline and the totals rule is not, and it matches this season, when the totals view's line value sat in opening numbers that were gone before a poll saw them ([season page](SEASON_2026_27.md#live-paper-views-from-november-16)).
+
+The spread rule in this table is the one the live day-before view runs: the market-blind model 5 or more points from the opening spread, about 80 bets a season. The rule described in the next section, 2 or more points on the corrected margin, is a stricter cut of the same model, and every one of its 814 bets is among these 1,117.
+
+![spread rule by season](../charts/spread_rule_by_season.png)
 
 ## Spread rule
 

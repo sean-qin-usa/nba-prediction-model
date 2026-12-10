@@ -2,7 +2,7 @@
 
 This page asks what happens when every rule on the [strategies page](STRATEGIES.md) is used at once. The engine bets by size of disagreement, by time of season and by side, and sizes each stake to the estimated edge. Each season is bet with rules learned from earlier seasons.
 
-Per unit staked the engine returns about +9%, and between -3% and +18% across the 11 seasons. Compounded at quarter Kelly that is a median season of +53% of bankroll, with 10 of the 11 seasons profitable and 2017-18 down 15.9%. The season returns are the same edge multiplied by stake size, and all of it assumes the opening line can be bet.
+Per unit staked the engine returns about +9%, and between -3% and +18% across the 11 seasons. Compounded at quarter Kelly that is a median season of +53% of bankroll, with 10 of the 11 seasons profitable and 2017-18 down 15.9%. The season returns are the same edge multiplied by stake size, and all of it assumes the opening line can be bet at size, so this page is an upper bound and not the result we would run: graded at the closing line the totals rule, which supplies most of the engine's bets, wins 51.4% ([what survives at later prices](STRATEGIES.md#what-survives-at-later-prices)).
 
 ![season return by season](../charts/engine_by_season.png)
 
