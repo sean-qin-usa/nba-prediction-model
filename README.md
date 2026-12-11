@@ -20,15 +20,15 @@ Every game is priced with what was known the evening before, which is when the o
 
 ## This season, 2026-27
 
-Paper bets logged as they happened, through December 8 (341 games played), with no real money staked.
+Paper bets logged as they happened, through December 10 (354 games played), with no real money staked.
 
 | Bet type | Record | Win rate | Units | Per bet | Beat the close by |
 |---|---|---|---|---|---|
-| Totals (since Nov 16) | 11-10 | 52.4% | +0.08 | +0.00 | -0.8 points |
-| Day-before spread (since Nov 16) | 5-5 | 50.0% | -0.46 | -0.05 | +0.5 points |
-| Moneyline (since Oct 21) | 216-74 | 74.5% | +15.79 | +0.05 | none |
+| Totals (since Nov 16) | 14-13 | 51.9% | -0.24 | -0.01 | -0.5 points |
+| Day-before spread (since Nov 16) | 6-6 | 50.0% | -0.55 | -0.05 | +0.5 points |
+| Moneyline (since Oct 21) | 220-86 | 71.9% | +5.45 | +0.02 | none |
 
-Break-even is 52.4% for totals and spreads and 71.2% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
+Break-even is 52.4% for totals and spreads and 71.3% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
 
 ## Pages
 
@@ -44,7 +44,7 @@ Break-even is 52.4% for totals and spreads and 71.2% for the moneyline book, whi
 
 ## Status
 
-Two paper views began on 2026-11-16, and for every spread and total they record the opening price, the price actually available and the close. A second totals arm, with coefficients refitted on the repaired 2024-25 opening lines, is logged beside the frozen one, and the day-before spread view logs a second arm that combines the model's pieces with the walk-forward weights used in the backtest. Nothing has been bet with real money.
+Two paper views began on 2026-11-16, and for every spread and total they record the opening price, the price actually available and the close. A second totals arm, with coefficients refitted on the repaired 2024-25 opening lines, is logged beside the frozen one, and since December 11 the day-before spread view books its bets with the walk-forward weights used in the headline backtest, logging the original weights beside them. Nothing has been bet with real money.
 
 ## Licence & disclaimer
 

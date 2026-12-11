@@ -32,13 +32,15 @@ t_units = sum(r[7] or 0 for r in tdone); t_clv = [r[9] for r in tdone if r[9] is
 n_all, n_diff, mean_diff = q("select count(*), sum(((abs(pred)>=2) <> (abs(pred_refit)>=2))::int), avg(abs(pred-pred_refit)) from totals_paper where lead_hours>=12 and pred_refit is not null")[0]
 trow = lambda r: f"| {md(r[0])} | {r[1]} at {r[2]} | {r[3].capitalize()} {r[4]:g} | {r[5]} | {'Won' if r[6] == 1 else 'Lost'} | {sg(r[7])} | {r[8]:g} |"
 # ---- spread
-S = q("""select game_date, away, home, side, taken_margin, margin_actual, outcome, pnl_units, m_close, clv_pts, book from early_paper where bucket='E5' order by game_date, home""")
+S = q("""select game_date, away, home, side, taken_margin, margin_actual, outcome, pnl_units, m_close, clv_pts, book, coalesce(arm, 'design') from early_paper where bucket='E5' order by game_date, home""")
 def line(side, home, away, m): team, v = (home, -m) if side == "home" else (away, m); return f"{NICK.get(team, team)} {'+' if v > 0 else ''}{v:.1f}"
 def num(side, m): v = -m if side == "home" else m; return f"{'+' if v > 0 else ''}{v:.1f}"
 def final(home, away, m): return f"{NICK.get(home, home)} by {m}" if m > 0 else f"{NICK.get(away, away)} by {-m}"
 sdone = [r for r in S if r[6] is not None]; spend = [r for r in S if r[6] is None and r[5] is None]
 s_units = sum(r[7] or 0 for r in sdone); s_clv = [r[9] for r in sdone if r[9] is not None]; s_clv = sum(s_clv) / len(s_clv) if s_clv else 0.0
 srow = lambda r: f"| {md(r[0])} | {r[1]} at {r[2]} | {line(r[3], r[2], r[1], r[4])} | {final(r[2], r[1], r[5])} | {'Won' if r[6] == 1 else 'Lost'} | {sg(r[7])} | {num(r[3], r[8]) if r[8] is not None else 'n/a'} |"
+swf = [r for r in sdone if r[11] == "wf"]; swf_clv = [r[9] for r in swf if r[9] is not None]
+since = (f" Since the change the record is {rec([r[6] for r in swf])}, and {vs_close(sum(swf_clv) / len(swf_clv))}." if swf_clv else " No bet booked since the change has settled yet.")
 shadow = dict((b, v) for b, v in q("select bucket, avg(clv_pts) from early_paper where bucket in ('E3','E0') and clv_pts is not null group by 1"))
 ml = q("select count(*), sum(outcome), sum(pnl_units), count(distinct game_date||home), avg(1.0/price_decimal) from bet_paper where game_date>='2026-10-20' and stake_units>0 and outcome is not null")[0]
 through = f"{last:%B} {last.day}"
@@ -58,7 +60,7 @@ The totals view bets when the model is 2 or more points from the total on screen
 
 That is {rec([r[6] for r in tdone])} for {sg(t_units)} units, and {vs_close(t_clv)}. A second arm logs the same model with its coefficients refitted on the repaired 2024-25 opening lines (see the [engine page](ENGINE.md#a-repair-to-the-2024-25-opening-lines)); its predictions differ by {mean_diff:.2f} points on average, and {refit}.
 
-The day-before spread view bets when the market-blind model is 5 or more points from the line.
+The day-before spread view bets when the market-blind model is 5 or more points from the line. From December 11 the model's pieces are combined with the walk-forward weights the backtest uses, so that the live bets and the headline backtest come from the same model; the bets before that date combined the pieces with their original weights.{since}
 
 | Date | Game | Bet | Final margin | Result | Units | Close |
 |---|---|---|---|---|---|---|

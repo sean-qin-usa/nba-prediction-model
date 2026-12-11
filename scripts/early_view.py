@@ -19,10 +19,17 @@ the model's side, at the book with the best number for that side.
   --replay DATE     as-of replay of one past date against a DB snapshot (--db, --out);
                     writes JSON only
 
-WALK-FORWARD ARM (D291, logged from 2026-11-25, never booked): the same pieces of the
-margin combined with weights fitted on 2007-08..2025-26 (data/spread_piece_weights_wf.json,
-frozen for the season) instead of summed. Columns m_wf, wf_*; printed beside the registered
-arm in --report. The registered E5 rule above is unchanged and stays the primary.
+WALK-FORWARD ARM (D291, logged from 2026-11-25): the same pieces of the margin combined
+with weights fitted on 2007-08..2025-26 (data/spread_piece_weights_wf.json, frozen for the
+season) instead of summed. Columns m_wf, wf_*.
+
+BOOKED ARM (D305, prereg amendment 3). Rows priced from 2026-12-11 on are BOOKED on the
+walk-forward arm, because that is the model the published backtest scores: the E5/E3/E0
+bucket, side, book, number, price and stake of a row are the walk-forward arm's, and `arm`
+is 'wf'. The original summed-pieces arm is still computed for every game and stored in
+dz_* (logged, never booked). Rows before the change have `arm` NULL and were booked on the
+summed pieces; nothing in them is rewritten. If the weights file cannot be read the view
+falls back to the summed pieces and marks the row 'design'.
 
 ABSENCE MARK (D300, prereg amendment 2, logged from 2026-12-02, never booked, changes no
 bet): each priced game also stores the weighted absence piece of the walk-forward margin
@@ -72,10 +79,14 @@ COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "comme
         "lead_hours", "n_books", "m_model", "m_line", "edge", "bucket", "side", "book",
         "taken_margin", "price_decimal", "stake_units", "eo_home", "eo_away", "report_ts",
         "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price",
-        "abs_home", "abs_push", "abs_flag"]
+        "abs_home", "abs_push", "abs_flag",
+        "arm", "dz_edge", "dz_bucket", "dz_side", "dz_book", "dz_taken", "dz_price"]
 WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
            ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"),
-           ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"))
+           ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"),
+           ("arm", "VARCHAR"), ("dz_edge", "DOUBLE"), ("dz_bucket", "VARCHAR"), ("dz_side", "VARCHAR"),
+           ("dz_book", "VARCHAR"), ("dz_taken", "DOUBLE"), ("dz_price", "DOUBLE"))
+BOOK_ARM = "wf"               # D305: which arm a row books; "design" restores the summed pieces
 ABS_AT = 0.5                  # points; frozen for 2026-27 (prereg amendment 2)
 WF_WEIGHTS = ROOT / "data" / "spread_piece_weights_wf.json"
 
@@ -234,12 +245,16 @@ def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
     m, eo_h, eo_a, rts, m_wf, ab = priced
     w = choose(m_wf, books) if m_wf is not None else None
     push, flag = abs_mark(ab, w["edge"] if w else None)
+    booked_wf = BOOK_ARM == "wf" and w is not None
+    b = w if booked_wf else c                    # the arm this row books (D305)
     return [now, snap, tip.astimezone(ET).date(), home_ab, away_ab, ev, tip,
-            (tip - snap).total_seconds() / 3600, len(books), m, c["m_line"], c["edge"],
-            c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"], c["stake"],
-            eo_h, eo_a, rts, "stack=D265", m_wf] + (
+            (tip - snap).total_seconds() / 3600, len(books), m, b["m_line"], b["edge"],
+            b["bucket"], b["side"], b["book"], b["taken_margin"], b["price"], b["stake"],
+            eo_h, eo_a, rts, "stack=D305" if booked_wf else "stack=D265", m_wf] + (
                 [w["bucket"], w["side"], w["book"], w["taken_margin"], w["price"]] if w
-                else [None] * 5) + [ab, push, flag]
+                else [None] * 5) + [ab, push, flag] + (
+                ["wf", c["edge"], c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"]]
+                if booked_wf else ["design"] + [None] * 6)
 
 
 def scan(dry: bool = False) -> int:
@@ -286,12 +301,14 @@ def scan(dry: bool = False) -> int:
         for _gd, h, a, tip, snap, ev, books in batch:
             c = choose(priced[(h, a)][0], books)
             rows.append(_row(now, snap, ev, tip, books, c, priced[(h, a)], id2ab[h], id2ab[a]))
-            print(f"  [EARLY] {id2ab[a]}@{id2ab[h]} {gd} model {priced[(h, a)][0]:+.1f} line "
-                  f"{c['m_line']:+.1f} edge {c['edge']:+.1f} -> {c['bucket']} {c['side']} "
-                  f"{c['taken_margin']:+.1f} @{c['price']:.2f} {c['book']} k={len(books)} "
+            r_ = rows[-1]
+            print(f"  [EARLY] {id2ab[a]}@{id2ab[h]} {gd} {r_[31]} arm: model "
+                  f"{(r_[22] if r_[31] == 'wf' else r_[9]):+.1f} line "
+                  f"{r_[10]:+.1f} edge {r_[11]:+.1f} -> {r_[12]} {r_[13]} "
+                  f"{r_[15]:+.1f} @{r_[16]:.2f} {r_[14]} k={len(books)} "
                   f"lead {(tip - snap).total_seconds() / 3600:.0f}h"
-                  + ("" if rows[-1][22] is None else
-                     f" | wf {rows[-1][22]:+.1f} -> {rows[-1][23]} {rows[-1][24]}")
+                  + (f" | summed pieces {r_[9]:+.1f} -> {r_[33]} {r_[34]}" if r_[31] == "wf" else
+                     "" if r_[22] is None else f" | wf {r_[22]:+.1f} -> {r_[23]} {r_[24]}")
                   + ("" if rows[-1][30] is None else
                      f" | absences {rows[-1][29]:+.2f} {rows[-1][30]}"))
     con.close()
@@ -374,6 +391,15 @@ def report() -> None:
     except Exception:  # noqa: BLE001
         rows = []
     try:
+        split = con.execute("""SELECT CASE WHEN arm = 'wf' THEN 'walk-forward weights (from 2026-12-11)'
+                ELSE 'summed pieces (to 2026-12-10)' END, count(*), count(outcome), sum(outcome),
+            sum(pnl_units), avg(clv_pts), count(clv_pts) FROM early_paper WHERE bucket = 'E5'
+            GROUP BY 1 ORDER BY 1""").fetchall()
+        dz = con.execute("""SELECT dz_side, dz_taken, dz_price, margin_actual, m_close FROM early_paper
+            WHERE arm = 'wf' AND dz_bucket = 'E5'""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        split, dz = [], []
+    try:
         arm = con.execute("""SELECT bucket, side, wf_bucket, wf_side, wf_taken, wf_price,
             margin_actual, m_close FROM early_paper WHERE m_wf IS NOT NULL""").fetchall()
     except Exception:  # noqa: BLE001 -- columns not added yet
@@ -393,6 +419,16 @@ def report() -> None:
         print(f"{b:7}{n:6}{ng:7}{(100 * cov if cov is not None else float('nan')):8.1f}"
               f"{(pnl or 0):8.2f}{(st or 0):7.1f}{(clv if clv is not None else float('nan')):8.2f}"
               f"{nc:6}{lead:7.1f}{k:6.1f}")
+    print("BOOKED E5 BETS BY ARM (D305: booked on the walk-forward weights from 2026-12-11)")
+    for lab, n, ng, won, pnl, clv, nc in split:
+        print(f"  {lab:40} bets {n:3}  settled {int(won or 0)}-{ng - int(won or 0)}  {(pnl or 0):+.2f}u  "
+              f"line captured {(clv if clv is not None else float('nan')):+.2f} pts (n={nc})")
+    if dz:
+        d = [settle_one(r[0], r[1], r[2], 1.0, r[3], r[4]) for r in dz if r[3] is not None]
+        cl = [x["clv_pts"] for x in d if x["clv_pts"] is not None]
+        print(f"  summed pieces since the change (logged, not booked): {len(dz)} at 5+, settled "
+              f"{sum(x['outcome'] == 1 for x in d)}-{sum(x['outcome'] == 0 for x in d)}, line captured "
+              f"{(sum(cl) / len(cl) if cl else float('nan')):+.2f} pts (n={len(cl)})")
     _report_wf(arm)
     _report_abs(mark)
 
@@ -439,7 +475,7 @@ def _report_wf(arm: list) -> None:
     won = sum(x["outcome"] == 1 for x in done); lost = sum(x["outcome"] == 0 for x in done)
     clv = [x["clv_pts"] for x in done if x["clv_pts"] is not None]
     both = sum(r[0] == "E5" and r[1] == r[3] for r in e5)
-    print(f"WALK-FORWARD ARM (D291, logged since 2026-11-25, never booked): {len(arm)} games, "
+    print(f"WALK-FORWARD ARM over its whole log (D291, since 2026-11-25; booked from 2026-12-11): {len(arm)} games, "
           f"{len(e5)} at 5+ ({both} also booked by the registered arm, "
           f"{sum(r[0] == 'E5' for r in arm)} registered E5 in the same games)")
     print(f"  settled {won}-{lost}, {sum(x['pnl'] for x in done):+.2f}u, line captured "
