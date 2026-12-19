@@ -1,22 +1,18 @@
-# Backtest: betting the corrected line at the opener
+# Adjusting the opening spread
 
-This is the market-offset arm of the walk-forward spread backtest, and its companion, [SIM_REPORT.md](SIM_REPORT.md), runs the market-blind arm through the same machinery on the same games. Every figure on this page was recomputed on 2026-12-01 from the data behind the [engine](ENGINE.md) and [strategies](STRATEGIES.md) pages, so the two sets of results now describe one model: opening lines repaired for 2024-25, the model's pieces weighted from earlier seasons only, and every game priced on what was known the evening before, when the opener posts.
+The independent forecast differed from the opening line by 2.29 points on average. After I combined it with the market price, that gap fell to 0.85 points. This test asks whether the smaller disagreements still help identify games to pick.
+
+[Independent forecast](SIM_REPORT.md) · [Model details](OVERVIEW.md) · [Fixed thresholds](STRATEGIES.md) · [Variable stakes](ENGINE.md)
 
 ## The strategy
 
-The market-blind model prices each game without seeing a line. Its disagreement with the opening spread is then spent at about a third of face value, as a correction to that spread:
+A ridge regression combines the gap, rest difference and size of the spread. It gives the gap a weight of about 0.36. The [fixed two-point rule](STRATEGIES.md#spread-rule) uses the same forecast. Here the minimum gap can change each season.
 
-```
-corrected line = opening line + f(model − opener, rest difference, size of the spread)
-```
-
-The correction is a ridge regression shrunk hard toward "the opener is right", refitted each season on earlier seasons only; the weight on the model's disagreement is about 0.36, and the corrected line sits 0.85 points from the opener on average where the model itself sits 2.29 points away.
-
-A bet is one unit at −110 on the side the corrected line favours, placed at the opener and held to the final score. How far the corrected line must be from the opener, which sides qualify and which part of the season is played are chosen before each season from a fixed menu of 600 configurations, using earlier seasons only, and nothing is refitted on the season being scored. The spread rule on the strategies page uses the same corrected line with a fixed 2-point threshold (56.3% on 814 bets over 2012-26); this page is the version in which the threshold is chosen afresh each year.
+Before each season I choose among 600 combinations of gap, side and part of the season using earlier games only. Each pick risks one unit at −110 and settles at the final score. The December 1, 2026 run includes the repaired 2024–25 opening lines and uses the evening before each game as the information cutoff.
 
 ## Results, 2019-26
 
-Seven seasons, 702 bets. Dollar figures assume a flat $10,000 a bet and the best price among nine books; only 2023-24 has several books actually observed at the open, so the one-book column further down is the one that was really available.
+Across seven seasons, 702 picks returned 7.6% per unit at one book. The dollar amounts below illustrate a fixed $10,000 stake at the best of nine books. Only 2023–24 has multiple observed opening prices. For every other season, the nine-book comparison is modeled.
 
 | Window | Betting days | Net | Per day | Sharpe | Winning days | Largest drawdown | Bets a day | Return per dollar staked |
 |---|---|---|---|---|---|---|---|---|
