@@ -67,7 +67,7 @@ The rule bets the model's side when its corrected margin is 2 or more points fro
 
 ### Where the edge comes from
 
-Across 15,911 games the final margin moves 0.37 points for every point the model disagrees with the opener. A plain ratings model built from results in 20 lines of code earns 0.09, and it adds nothing once the full model is included. The player ratings, minutes and availability inputs are therefore doing the work.
+Across 15,911 games the final margin moves 0.38 points for every point the model disagrees with the opener. A plain ratings model built from results in 20 lines of code earns 0.09, and it adds nothing once the full model is included. The player ratings, minutes and availability inputs are therefore doing the work.
 
 ### Bigger gaps cover more
 
