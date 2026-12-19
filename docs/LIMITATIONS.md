@@ -1,41 +1,42 @@
-# Limitations
+# How far to trust the NBA backtests
 
-What the results on this site do not show, as of 2026-12-01. The short version is that nothing here has been bet with real money, the backtests rest on a model whose design has not yet faced a season it did not see, and the live season so far has not confirmed them.
+The model was designed with recent seasons in view. I refit the weights before each season using only earlier games, but that can't undo what I knew when I chose the inputs. The 2026–27 season is the first prospective test of the overall design. All stakes are simulated.
 
-## Nothing is live
+[Model and data](OVERVIEW.md) · [Recorded picks](SEASON_2026_27.md#live-paper-views-from-november-16) · [Backtest corrections](OVERVIEW.md#corrections-made-along-the-way)
 
-- **No money has been staked.** Every figure is a simulation on recorded prices or a paper bet logged at the price on screen.
-- **The live record is short and mixed.** Through November 30 the totals view is 6-5 and the day-before spread view 2-4, far too few bets to read either way; they will be judged at 60 and 40 bets, on points of line captured against the close.
-- **The model has not out-forecast the market this season.** Over 302 games its win probabilities trail the market's at every time of day, in each of the three periods measured, and the moneyline paper book has a winning record on heavy favourites without beating the closing line, which is the test it was registered to pass. That book lost 5.1 units in the second half of November.
-- **Opening prices were not captured live before November 16.** Results for the first four weeks of the season are replays against recorded openers, and the stated opener was seldom still on screen when the price poller first looked.
+## What happened when I recorded prices as they appeared?
+
+Through November 30, the model's win probabilities trailed the market across 302 games. The moneyline picks often won because they favored heavy favorites, yet they failed to beat the closing line and lost 5.1 units in the second half of November.
+
+I started recording available prices for the spread and totals rules on November 16. On November 30 those picks stood at 2–4 and 6–5, respectively. The planned checks compare the prices captured with closing lines after 40 spread bets and 60 totals bets. The [season log](SEASON_2026_27.md) carries later results.
+
+A replay through November 25 illustrates the price problem. The totals rule went 30–18 at recorded openers and 9–8 at the first prices the tracker actually saw. Changing when the tracker looked also changed which games qualified.
 
 ## How much the backtests can be trusted
 
-- **The model's design is not out of sample.** Its pieces were chosen with 2021-26 in view. Their weights, and every rule in the engine, are learned from earlier seasons only, but 2026-27 is the first season the whole design has not seen.
-- **Results moved each time the data was repaired.** In November 2026 the backtests were rebuilt five times: for faulty 2024-25 opening lines, a rebuilt availability feed, weights learned walk-forward, a fault that had skipped the older games of three renamed franchises, and pricing on evening-before information. The engine's median season went from +65% to +53% on the last of those alone, and the walk-forward spread backtest ranged from +5.8% to +12.4% across the five versions.
-- **The engine has losing seasons and deep drawdowns.** It lost 15.9% in 2017-18, and its largest drawdown at quarter Kelly is 36%.
-- **The largest seasons are volume, not skill.** 2023-24 and 2024-25 compound to +154% and +332% because the engine placed nearly twice as many bets in them; per unit staked they earned about what earlier seasons did.
-- **Much of the extra totals volume has not paid.** The rise in totals bets since 2023 comes mostly from one input that tracks league-wide scoring drift, and the bets that qualify only because of it won 49.6% in 2023-26.
-- **Totals at a 2 to 3 point gap are break-even.** They win 52.2% of 1,535 bets, against a break-even of 52.4%; the edge in the backtest sits at 3 points and above (61.5% of 522).
-- **Some findings did not repeat on fresh data** and should not be used: a mid-season window for totals, the idea that the totals edge holds only while the line stays within a point of the opener, and the first two weeks of the day-before spread view, which went 7-2 on the dates it was designed on and 4-8 after.
-- **The engine's month and side inputs have no fresh sample.** Its forecast is no more accurate with them than without (log loss 0.68822 against 0.68821).
+Five rebuilds in November 2026 corrected opening lines, availability estimates, model weights, team-name matching and the timing of inputs. The spread return ranged from 5.8% to 12.4% across those versions. Using only information available the evening before a game cut the combined simulation's median season from +65% to +53%.
+
+Even in that simulation the portfolio lost 15.9% in 2017–18 and experienced a 36% peak-to-trough decline. In 2023–24 and 2024–25 it placed nearly twice as many bets as in many earlier seasons. Compounding that volume helps explain the unusually large returns of +154% and +332%.
+
+### Results that need a fresh sample
+
+- Totals with a two- to three-point gap won 52.2% of 1,535 bets. The 522 picks with larger gaps won 61.5%. The break-even rate was 52.4%.
+- A league scoring adjustment added many picks after 2023. The games that qualified only because of that adjustment won 49.6% of the time.
+- The midseason totals pattern and the proposed one-point limit on line movement failed to repeat. The early spread rule went 7–2 on the dates used to design it and 4–8 afterward.
+- Adding month and side to the stake model moved log loss from 0.68821 to 0.68822. That offers little evidence of better forecasts.
 
 ## Data
 
-- **Injury reports begin on 2018-12-17.** Before that date, who was expected to play is rebuilt from box scores, and reports after it are dated by day and not by hour.
-- **Opening lines come from different sources in different years**, with no season in which they overlap: one archive through January 2023 and two others from 2023-24.
-- **Half of 2022-23 is thin.** Totals have no opening lines after 2023-01-16, and spreads for the rest of that season come from a fourth source whose lines sit further from the model.
-- **Several books at the open were observed in one season only**, 2023-24. Figures at "nine books" are modelled from a single book elsewhere.
-- **Player ratings are restated by their provider**, so historical ratings may carry hindsight.
+Before December 17, 2018, I inferred player availability from box scores. Later reports carry dates but lack precise publication times. The provider can revise historical player ratings, which may introduce hindsight.
+
+The opening-line archives change in 2023 with no season of overlap. Opening totals disappear after January 16 for the rest of 2022–23. A fourth source supplies spreads for that period. Only 2023–24 has opening quotes from multiple books, so the nine-book comparisons elsewhere rely on simulated prices.
 
 ## Execution
 
-- **Backtests assume the opener can be bet.** Opening lines move within minutes: replayed over this season to November 25, the totals rule is 30-18 at the stated opener and 9-8 at the first price actually seen.
-- **Every bet is priced at −110**, with no account limits, voided bets or price impact.
-- **Kelly sizing assumes the win probabilities are right.** If the true edge is smaller than the backtest's, quarter Kelly is too large a stake.
+Historical spread and total simulations generally assume −110 odds and a full fill at the opener. They omit account limits, voids and price impact. Kelly sizing also depends on accurate win probabilities. Overestimating the advantage increases the stake and magnifies losses.
 
 ## Operations
 
-- **The live coefficients are frozen for the season.** They were fitted before the opening-line repair and before the change to evening-before pricing, and by the project's own rule they are not refitted mid-season, so the live views run a slightly older fit than the backtests describe.
-- **Everything runs on one workstation.** Downtime leaves holes in the price capture, and one data source has a nightly gap.
-- **The code is published but the data is not.** The game database and raw price captures are too large to include, so reproducing a backtest means rebuilding the database from public sources first.
+The original live coefficients predate the opening-line repair. A second totals fit and the change to spread weights on December 11 are documented in the [project summary](../README.md). The historical backtest and a live record can therefore use different versions.
+
+The price collector runs on one workstation. Downtime and a nightly gap in one source leave missing quotes. The repository includes code and smaller records. To rerun the historical tests, first rebuild the game database from the underlying sources.
