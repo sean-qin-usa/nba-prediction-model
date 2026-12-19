@@ -12,10 +12,10 @@ I picked games using the opening line, then graded the same picks twice. The clo
 
 | Rule, 2012–26 | Bets | Win rate at open | Win rate at close |
 | --- | ---: | ---: | ---: |
-| Spread, gap of at least 5 points | 1,117 | 55.8% | 53.7% |
+| Spread, gap of at least 5 points | 1,113 | 55.9% | 53.8% |
 | Total, gap of at least 2 points | 2,057 | 54.5% | 51.4% |
 
-At −110 odds, break-even is 52.4%. With one unit risked per pick, the spread rule returned 6.5% at the open and 2.5% at the close. The closing result is within one standard error of break-even. Totals fell below break-even at the close.
+At −110 odds, break-even is 52.4%. With one unit risked per pick, the spread rule returned 6.7% at the open and 2.7% at the close. The closing result is within one standard error of break-even. Totals fell below break-even at the close.
 
 Timing matters twice here. Changing the price on a pick you've already made is different from waiting until later to choose the games. When I used later lines to select games, the spread advantage disappeared.
 

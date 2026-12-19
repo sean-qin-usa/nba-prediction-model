@@ -1,6 +1,6 @@
 # Which NBA forecasts held up at later prices?
 
-I tested spreads and totals on regular-season games from 2012–13 to 2025–26. Both looked profitable at the opening price. When I kept the same picks and graded them at the close, spreads won 53.7% and totals won 51.4%. At −110 odds, the difference puts them on opposite sides of break-even.
+I tested spreads and totals on regular-season games from 2012–13 to 2025–26. Both looked profitable at the opening price. When I kept the same picks and graded them at the close, spreads won 53.8% and totals won 51.4%. At −110 odds, the difference puts them on opposite sides of break-even.
 
 [Price comparison](#what-survives-at-later-prices) · [Spread rule](#spread-rule) · [Totals rule](#totals-rule) · [Rejected ideas](#tried-and-rejected) · [Current season](SEASON_2026_27.md)
 
@@ -16,19 +16,19 @@ Unless a table says otherwise, the stakes are flat and the price is the opener. 
 
 | Strategy | Bets per season | Cover | ROI per bet | Season return at 1% stakes | Status |
 |---|---|---|---|---|---|
-| Spread, market-blind model 5+ points from the opener | 80 | 55.8% | +6.5% | +5.2% | The rule the live view runs; holds at the close |
-| Spread, corrected margin 2+ points (a stricter cut of the same bets) | 58 | 56.3% | +7.4% | +4.3% | Backtest only |
+| Spread, market-blind model 5+ points from the opener | 80 | 55.9% | +6.7% | +5.3% | The rule the live view runs; holds at the close |
+| Spread, corrected margin 2+ points (a stricter cut of the same model) | 58 | 56.1% | +7.1% | +4.2% | Backtest only |
 | Totals, model gap 2+ points | 147 | 54.5% | +4.1% | +6.1% | Passed a pre-declared test |
 | Totals, model gap 3+ points | 37 | 61.5% | +17.4% | +6.5% | Backtest only; the cut was made after the results |
 | Totals, gap 2+ rule on 2007-12 (never tuned on) | 109 | 53.8% | +2.6% | +2.9% | Holdout |
 | Totals, bet only within 1 point of the opener | about 120 | about 54.5% | about +4% | about +5% | Under live test |
-| Either rule, stake in proportion to the gap | same bets | same | +8.3% spread, +6.0% totals | +6.2%, +12.1% | Logged beside the flat stake |
+| Either rule, stake in proportion to the gap | same bets | same | +8.1% spread, +6.0% totals | +6.1%, +12.1% | Logged beside the flat stake |
 | Moneyline, four rules frozen before the season | about 75 | not comparable | no line value | not estimated | Live; likely no edge |
 | Player points | not a rule yet | 52.6% at a 5+ point probability gap | +0.7% | not estimated | Not bettable |
 
 The gap is how far the model's number sits from the line, in points.
 
-Every weight behind these figures was learned from seasons before the one being scored. An earlier version of this page combined the spread model's pieces as they had been designed on 2021-22 to 2025-26, which flattered those seasons (60.2% against 56.2% before); with the weights learned walk-forward the rule covers 58.0% on 426 bets in 2012-21 and 54.4% on 388 since, and [how the pieces are weighted](#how-the-pieces-are-weighted) has the detail. The totals model was specified before its results were looked at.
+Every weight behind these figures was learned from seasons before the one being scored. An earlier version of this page combined the spread model's pieces as they had been designed on 2021-22 to 2025-26, which flattered those seasons (60.2% against 56.2% before); with the weights learned walk-forward the rule covers 57.9% on 425 bets in 2012-21 and 54.2% on 391 since, and [how the pieces are weighted](#how-the-pieces-are-weighted) has the detail. The totals model was specified before its results were looked at.
 
 The 2024-25 opening lines behind these figures were repaired after a fault in the source feed, which the [engine page](ENGINE.md#a-repair-to-the-2024-25-opening-lines) describes. Opening totals are missing for the second half of 2022-23, after their source stopped on January 16, 2023, so the totals rule covers 658 of that season's 1,230 games.
 
@@ -40,7 +40,7 @@ All of the rules combined into one engine, tested on seasons it had not seen, ar
 
 ## Priced the evening before
 
-The opening line for a game is posted the evening before it, while that night's games are still being played, so a bet at the opener cannot know how those games went. Both models are now scored that way, with ratings, recent form and the totals model's inputs all stopping one night earlier. Until November 26 the backtest let them see the previous night's results, and removing that took the totals rule from 55.3% on 2,380 bets to 54.5% on 2,057 and the spread rule from 56.9% on 829 to 56.3% on 814.
+The opening line for a game is posted the evening before it, while that night's games are still being played, so a bet at the opener cannot know how those games went. Both models are now scored that way, with ratings, recent form and the totals model's inputs all stopping one night earlier. Until November 26 the backtest let them see the previous night's results, and removing that took the totals rule from 55.3% on 2,380 bets to 54.5% on 2,057 and the spread rule from 56.9% on 829 to 56.1% on 816.
 
 Nearly all of the totals loss sits in games where one of the teams had played the night before: there the rule fell from 55.5% to 52.6%, while in the other games it stayed at 55%. The live views were never affected, because they can only use what is in the database when they look, and their coefficients were left as frozen.
 
@@ -50,14 +50,14 @@ An opening number is not always there to be bet, so each rule is graded again at
 
 | Graded at | Spread, market-blind 5+ | Totals, gap 2+ |
 |---|---|---|
-| The opening line | 55.8% (623-494), +6.5% per unit | 54.5% (1,122-935), +4.1% |
-| At most 2 points of line movement | 54.3%, +3.6% | 52.4%, 0.0% |
-| At most 1 point of line movement | 53.6%, +2.4% | 50.9%, -2.7% |
-| The closing line | 53.7% (602-519), +2.5% | 51.4% (1,057-998), -1.8% |
+| The opening line | 55.9% (622-491), +6.7% per unit | 54.5% (1,122-935), +4.1% |
+| At most 2 points of line movement | 54.4%, +3.8% | 52.4%, 0.0% |
+| At most 1 point of line movement | 53.7%, +2.6% | 50.9%, -2.7% |
+| The closing line | 53.8% (601-516), +2.7% | 51.4% (1,057-998), -1.8% |
 
 The spread rule loses a little over half of its return when the opening number is taken away and keeps the rest, which means part of what it knows is about the result and not only about where the line will go. At the close it is one standard error above break-even, and 8 of 14 seasons still make money against 13 of 14 at the opener. The totals rule has nothing left: all of its return is line movement, and three quarters of that comes from the quarter of bets whose line moved 4 or more points. That is why the spread rule is the headline and the totals rule is not, and it matches this season, when the totals view's line value sat in opening numbers that were gone before a poll saw them ([season page](SEASON_2026_27.md#live-paper-views-from-november-16)).
 
-The spread rule in this table is the one the live day-before view runs: the market-blind model 5 or more points from the opening spread, about 80 bets a season. The rule described in the next section, 2 or more points on the corrected margin, is a stricter cut of the same model, and every one of its 814 bets is among these 1,117.
+The spread rule in this table is the one the live day-before view runs: the market-blind model 5 or more points from the opening spread, about 80 bets a season. The rule described in the next section, 2 or more points on the corrected margin, is a stricter cut of the same model, and all but one of its 816 bets are among these 1,113.
 
 ![spread rule by season](../charts/spread_rule_by_season.png)
 
@@ -71,13 +71,13 @@ Across 15,911 games the final margin moves 0.37 points for every point the model
 
 ### Bigger gaps cover more
 
-A gap of a given size, set against an outcome spread of 12.6 points, implies a cover rate, and actual results follow it loosely: the two lower bands fall one to four points short and the top band matches.
+A gap of a given size, set against an outcome spread of 12.6 points, implies a cover rate, and actual results follow it loosely: the two lower bands fall two to three points short and the top band comes within a point.
 
 | Gap | Implied by the model | Actual | Bets |
 |---|---|---|---|
-| 2 to 2.5 | 57.0% | 55.6% | 493 |
-| 2.5 to 3 | 58.5% | 54.6% | 185 |
-| 3+ | 61.5% | 61.0% | 136 |
+| 2 to 2.5 | 57.0% | 55.2% | 493 |
+| 2.5 to 3 | 58.5% | 55.4% | 186 |
+| 3+ | 61.5% | 60.6% | 137 |
 
 ### By month
 
@@ -87,7 +87,7 @@ A gap of a given size, set against an outcome spread of 12.6 points, implies a c
 | Dec | 55.2% | 87 |
 | Jan | 61.3% | 93 |
 | Feb | 50.6% | 87 |
-| Mar | 57.9% | 171 |
+| Mar | 57.2% | 173 |
 | Apr | 50.7% | 142 |
 
 ### Best in October and November
@@ -96,7 +96,7 @@ The model is no more accurate per point early in the season. It earns 0.34 point
 
 ### April loses
 
-April is where the model disagrees with the opener most, at 3.4 points, and is right least, at 0.25 points of result per point of gap, and its bets cover 50.7%, which is below break-even. April games also carry more expected absences, 2.7 a game against 1.9, and on 2019-26 the April bets in games with three or more expected absences covered 47.7% (44 bets) against 53.3% for the rest (30 bets). That points at absences, but on samples far too small to settle it, and the same split pointed the other way on an earlier build of the model. April stays a known weak month without an explanation.
+April is where the model disagrees with the opener most, at 3.4 points, and is right least, at 0.25 points of result per point of gap, and its bets cover 50.7%, which is below break-even. April games also carry more expected absences, 2.7 a game against 1.9, and on 2019-26 the April bets in games with three or more expected absences covered 46.5% (43 bets) against 54.8% for the rest (31 bets). That points at absences, but on samples far too small to settle it, and the same split pointed the other way on an earlier build of the model. April stays a known weak month without an explanation.
 
 ## Totals rule
 
@@ -159,9 +159,9 @@ February is strong in both samples, and the All-Star break is not the reason, si
 
 ## Sizing and thresholds
 
-Staking in proportion to the gap (1 unit at 2 points, capped at 2.5) raises ROI from +7.4% to +8.3% on spreads and from +4.1% to +6.0% on totals. This follows from the gap tables above, because bigger gaps cover more. It trims the losing seasons from 2 of 14 to 1 on spreads and from 3 to 1 on totals.
+Staking in proportion to the gap (1 unit at 2 points, capped at 2.5) raises ROI from +7.1% to +8.1% on spreads and from +4.1% to +6.0% on totals. This follows from the gap tables above, because bigger gaps cover more. It trims the losing seasons from 2 of 14 to 1 on spreads and from 3 to 1 on totals.
 
-A higher threshold gives more per bet and less in total. Spread bets at a gap of 2.5+ cover 57.3% for +9.4%, on 23 bets a season. Totals bets at 3+ cover 61.5% for +17.4%, on 37 a season.
+A higher threshold gives more per bet and less in total. Spread bets at a gap of 2.5+ cover 57.6% for +9.9%, on 23 bets a season. Totals bets at 3+ cover 61.5% for +17.4%, on 37 a season.
 
 On the totals rule, quarter Kelly returned +6.2% a season on average, with a median of +6.7% and a standard deviation of 10.4%. Full Kelly reached a 71% drawdown; the detail is in [SEASON_2026_27.md](SEASON_2026_27.md).
 
@@ -173,13 +173,13 @@ The table runs both rules together with sized stakes, where the base stake is a 
 
 | Base stake | Median season | Worst season | Losing seasons | Worst drawdown within a season |
 |---|---|---|---|---|
-| 1% | +16.5% | -5.1% | 1 of 14 | 23% |
-| 2% | +30.7% | -16.2% | 2 of 14 | 42% |
-| 3% | +36.6% | -26.0% | 2 of 14 | 56% |
-| 5% | +46.9% | -51.5% | 3 of 14 | 74% |
-| 8% | +43.1% | -74.0% | 3 of 14 | 87% |
+| 1% | +17.0% | -5.1% | 2 of 14 | 23% |
+| 2% | +30.5% | -17.4% | 2 of 14 | 42% |
+| 3% | +36.6% | -27.7% | 2 of 14 | 56% |
+| 5% | +45.1% | -51.5% | 3 of 14 | 74% |
+| 8% | +38.1% | -74.0% | 3 of 14 | 87% |
 
-Drawdown grows almost in step with the stake, and the median return stops growing long before the drawdown does: it peaks at the 5% row, and at a 12% base stake it is +21.5%, with a 93% drawdown and five losing seasons. The longest losing run was 9 bets, and the busiest night carried 17 bets at once. Mean returns run far above the medians at the larger stakes, because a few seasons compound to several times the bankroll, which is why the table leaves them out.
+Drawdown grows almost in step with the stake, and the median return stops growing long before the drawdown does: it peaks at the 5% row, and at a 12% base stake it is +15.5%, with a 93% drawdown and five losing seasons. The longest losing run was 9 bets, and the busiest night carried 17 bets at once. Mean returns run far above the medians at the larger stakes, because a few seasons compound to several times the bankroll, which is why the table leaves them out.
 
 ## Why the rules win
 
@@ -191,13 +191,13 @@ The spread model is built on player ratings, so it matters how much it knows abo
 
 | What the model knows about who plays | 2012-18 cover | 2018-26 cover | All 14 seasons | Bets |
 |---|---|---|---|---|
-| Nothing | 55.8% | 53.2% | 54.0% | 1,226 |
-| A synthetic feed built from box scores | 55.5% | 54.9% | 55.1% | 1,177 |
-| The injury-report feed, as of the open | not available | 55.7% | 55.8% | 1,146 |
-| Official inactive lists, 30 minutes before tip | 56.9% | 57.7% | 57.4% | 1,116 |
-| Perfect hindsight | 60.3% | 58.4% | 59.0% | 1,140 |
+| Nothing | 55.8% | 53.1% | 54.0% | 1,225 |
+| A synthetic feed built from box scores | 55.5% | 55.1% | 55.2% | 1,176 |
+| The injury-report feed, as of the open | not available | 55.9% | 55.9% | 1,142 |
+| Official inactive lists, 30 minutes before tip | 56.9% | 57.5% | 57.3% | 1,115 |
+| Perfect hindsight | 60.3% | 58.4% | 59.0% | 1,141 |
 
-Over the 14 seasons cover rises with every step, and so does the amount by which the bets beat the closing line, from 0.5 points with nothing to 1.9 with hindsight. The one step that does not show in cover is the synthetic feed in the earlier seasons, which adds line value there (0.4 points against 0.3) without adding wins. The injury-report feed only exists from December 2018, so for earlier seasons the backtest uses the synthetic feed, which estimates each rotation player's chance of sitting from box scores before game day: whether he missed the last game, how many in a row, days since he played, his minutes and back-to-backs. It recovers about two-thirds of what the real feed adds in the seasons that have both, and its estimate of minutes missing per team tracks reality about as well (a correlation of 0.66 against 0.72). The last two rows cannot be bet a day ahead and are there as a ceiling.
+Over the 14 seasons cover rises with every step, and so does the amount by which the bets beat the closing line, from 0.5 points with nothing to 1.9 with hindsight. The one step that does not show in cover is the synthetic feed in the earlier seasons, which adds line value there (0.4 points against 0.3) without adding wins. The injury-report feed only exists from December 2018, so for earlier seasons the backtest uses the synthetic feed, which estimates each rotation player's chance of sitting from box scores before game day: whether he missed the last game, how many in a row, days since he played, his minutes and back-to-backs. It recovers about two-thirds of what the real feed adds in the seasons that have both, and its estimate of minutes missing per team tracks reality about as well (a correlation of 0.66 against 0.73). The last two rows cannot be bet a day ahead and are there as a ceiling.
 
 With the same information the two periods sit within a point or two of each other in every row except the first, and neither is consistently ahead.
 
@@ -210,9 +210,9 @@ The backtest on this page now gives each piece a weight, refitted before every s
 | Spread rule, gap 2+ | 2012-21 | 2021-26 | All 14 seasons |
 |---|---|---|---|
 | As first built, designed on 2021-26 | 56.2% | 60.2% | 58.3% |
-| Weights learned from earlier seasons (this page) | 58.0% | 54.4% | 56.3% |
+| Weights learned from earlier seasons (this page) | 57.9% | 54.2% | 56.1% |
 
-Walk-forward was chosen on principle, and then checked against 1,375 other ways of picking the tuning seasons: random samples of a third, a half, two-thirds or all of the seasons before each of ten cutoff years, with recent seasons weighted more, less or equally. The spread rule covered 55.7% on average across them, with nine in ten between 53.9% and 57.6% and all but a handful above break-even, and no cutoff, sample size or weighting moved the average by more than about a point. The walk-forward version on this page sits inside that range, above about three-quarters of them, whereas the model as first built sat above nearly all of them, which is what a design fitted to its own test seasons looks like. Weighting recent seasons more heavily, or fitting on only the last five or eight, left the forecast error unchanged at 12.94 points and moved the results in no consistent direction, so the plain version was kept.
+Walk-forward was chosen on principle, and then checked against 1,375 other ways of picking the tuning seasons: random samples of a third, a half, two-thirds or all of the seasons before each of ten cutoff years, with recent seasons weighted more, less or equally. The spread rule covered 55.7% on average across them, with nine in ten between 53.9% and 57.6% and all but a handful above break-even, and no cutoff, sample size or weighting moved the average by more than about a point. The walk-forward version on this page sits inside that range, above about two-thirds of them, whereas the model as first built sat above nearly all of them, which is what a design fitted to its own test seasons looks like. Weighting recent seasons more heavily, or fitting on only the last five or eight, left the forecast error unchanged at 12.94 points and moved the results in no consistent direction, so the plain version was kept.
 
 ### Not roster or league change
 
@@ -220,13 +220,13 @@ A model built on player ratings might be expected to win most when rosters chang
 
 | Combined turnover | Spread cover | Bets | Totals cover | Bets |
 |---|---|---|---|---|
-| Low | 56.9% | 248 | 53.1% | 752 |
-| Middle | 55.6% | 293 | 53.5% | 729 |
-| High | 56.4% | 273 | 57.8% | 576 |
+| Low | 56.6% | 251 | 53.1% | 752 |
+| Middle | 55.7% | 291 | 53.5% | 729 |
+| High | 56.2% | 274 | 57.8% | 576 |
 
-In a regression of win on gap, turnover and early season, the turnover coefficient is about zero for both rules (p = 0.80 on spreads and 0.41 on totals). The model's disagreement with the opener is also no wider when turnover is high. The early-season spread edge does not come from new rosters either, since October and November bets covered 64.8% in low-turnover games (71 bets) and 62.5% in high-turnover games (72 bets). Backing the team that was worse last season covered 55.6% (385 bets), against 56.8% for backing the better one (428 bets).
+In a regression of win on gap, turnover and early season, the turnover coefficient is about zero for both rules (p = 0.85 on spreads and 0.41 on totals). The model's disagreement with the opener is also no wider when turnover is high. The early-season spread edge does not come from new rosters either, since October and November bets covered 64.8% in low-turnover games (71 bets) and 62.5% in high-turnover games (72 bets). Backing the team that was worse last season covered 55.3% (389 bets), against 56.8% for backing the better one (426 bets).
 
-Season by season the picture is the same. Spread cover is uncorrelated with league-wide turnover (+0.24, on 14 seasons) and with the year-on-year change in league scoring (+0.12), and totals cover is no different (+0.13 and -0.11).
+Season by season the picture is the same. Spread cover is uncorrelated with league-wide turnover (+0.21, on 14 seasons) and with the year-on-year change in league scoring (+0.19), and totals cover is no different (+0.13 and -0.11).
 
 ### Not periods of change either
 
@@ -234,18 +234,18 @@ The same question was asked of the stretches when rosters shift during a season,
 
 | Cut | Spread cover | Bets | Totals cover | Bets |
 |---|---|---|---|---|
-| Rotation stable over the last 15 games | 62.3% | 130 | 55.6% | 408 |
-| Rotation churning | 52.5% | 299 | 57.9% | 610 |
+| Rotation stable over the last 15 games | 62.1% | 132 | 55.6% | 408 |
+| Rotation churning | 52.5% | 301 | 57.9% | 610 |
 | 28 days before the trade deadline | 62.5% | 72 | 54.6% | 205 |
 | 21 days after the trade deadline | 47.5% | 99 | 61.1% | 226 |
 | First 20 games, a rebuilt team in the game | 60.0% | 115 | 50.4% | 242 |
 | First 20 games, no rebuilt team | 57.3% | 124 | 50.1% | 401 |
-| 30 days after the deadline, a traded team in the game | 50.0% | 90 | 56.6% | 182 |
+| 30 days after the deadline, a traded team in the game | 50.5% | 91 | 56.6% | 182 |
 | 30 days after the deadline, no traded team | 50.8% | 59 | 59.5% | 116 |
 
-Churn compares who played a team's last 5 games with the 10 before. A rebuilt team is in the top quarter for offseason turnover, and a traded team is one whose deadline arrivals went on to play 10% or more of its minutes. When rotations are churning the spread model fires on more games (6.7% against 2.9%) but is right less per point of gap (0.88 against 1.42), so cover falls instead of rising. The jump in totals cover after the deadline looked like a finding until it was run on the 2007-12 holdout, where it reversed to 60.0% before the deadline and 49.3% after.
+Churn compares who played a team's last 5 games with the 10 before. A rebuilt team is in the top quarter for offseason turnover, and a traded team is one whose deadline arrivals went on to play 10% or more of its minutes. When rotations are churning the spread model fires on more games (6.7% against 2.9%) but is right less per point of gap (0.89 against 1.42), so cover falls instead of rising. The jump in totals cover after the deadline looked like a finding until it was run on the 2007-12 holdout, where it reversed to 60.0% before the deadline and 49.3% after.
 
-One pattern points the other way and is recorded here as a lead. On spreads, bets where the model backs a rebuilt team covered 59.5% (168 bets), while bets where it fades one covered 51.6% (126 bets), and the same direction shows after the deadline and, more weakly, early in the season. The samples overlap, though, and a single test with no thresholds is positive without being significant (p = 0.21), so it waits for a season it was not found on.
+One pattern points the other way and is recorded here as a lead. On spreads, bets where the model backs a rebuilt team covered 59.5% (168 bets), while bets where it fades one covered 50.8% (126 bets), and the same direction shows after the deadline and, more weakly, early in the season. The samples overlap, though, and a single test with no thresholds is positive without being significant (p = 0.15), so it waits for a season it was not found on.
 
 If the edge came from understanding change it should rise with turnover, and it does not. What the bets have in common is a rough opening number: bet counts more than doubled from 2023, as opening totals began to sit further from the model.
 
@@ -280,7 +280,7 @@ Every rule and cut on this page was then put through the same check: its result 
 | Totals in February | 57.8% (244) | 64.9% (97) |
 | Totals, days 45 to 75 | 55.0% (302) | 42.3% (52) |
 | Totals where the line then stayed within 1 point | 54.9% (344) | 45.8% (118) |
-| Spread rule, gap 2+ | 54.4% (388), 2021-26, where the model was designed | 58.0% (426), 2012-21 |
+| Spread rule, gap 2+ | 54.2% (391), 2021-26, where the model was designed | 57.9% (425), 2012-21 |
 | Spread rule in October and November | 62.5% (80), 2012-19 | 57.6% (132), 2019-26 |
 | Spread rule in April | 51.5% (68), 2012-19 | 50.0% (74), 2019-26 |
 | Spread rule in February | 69.2% (26), 2012-19 | 42.6% (61), 2019-26 |
@@ -290,4 +290,4 @@ Across about thirty such comparisons one is significant at the 5% level, spreads
 
 ## Open questions
 
-The first unknown is whether the opening line can be bet in practice, since both rules lose their edge at later prices. The second is whether any of this holds live, which the paper views began recording on 2026-11-16. The last three seasons hold far more bets than the earlier ones and supply the engine's largest returns, although at flat stakes they are the weaker seasons (53.4% against 56.0% before). One of them, 2024-25, accounts for 17% of the spread rule's profit on its own (58.1% on 93 bets); without it the rule covers 56.0% on 721 bets. Its rules were learned from earlier seasons and the result holds at two other sources of opening lines, but the choice of which rules to report was made with that season in view.
+The first unknown is whether the opening line can be bet in practice, since both rules lose their edge at later prices. The second is whether any of this holds live, which the paper views began recording on 2026-11-16. The last three seasons hold far more bets than the earlier ones and supply the engine's largest returns, although at flat stakes they are the weaker seasons (53.5% against 55.9% before). One of them, 2024-25, accounts for 17% of the spread rule's profit on its own (58.1% on 93 bets); without it the rule covers 55.9% on 723 bets. Its rules were learned from earlier seasons and the result holds at two other sources of opening lines, but the choice of which rules to report was made with that season in view.

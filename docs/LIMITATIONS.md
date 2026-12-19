@@ -14,16 +14,16 @@ A replay through November 25 illustrates the price problem. The totals rule went
 
 ## How much the backtests can be trusted
 
-Five rebuilds in November 2026 corrected opening lines, availability estimates, model weights, team-name matching and the timing of inputs. The spread return ranged from 5.8% to 12.4% across those versions. Using only information available the evening before a game cut the combined simulation's median season from +65% to +53%.
+Five rebuilds in November 2026 corrected opening lines, availability estimates, model weights, team-name matching and the timing of inputs. The spread return ranged from 5.8% to 12.4% across those versions. The market-blind backtest also depends on which training window its selection rule picks: the last five seasons and all of history scored within about two percentage points of each other, so a small change in the inputs can change the window, and with it the number of bets over 2019–26, about 800 with the five-season window and about 1,190 with all of history. Using only information available the evening before a game cut the combined simulation's median season from +65% to +53%; on the current inputs it is +55%.
 
-Even in that simulation the portfolio lost 15.9% in 2017–18 and experienced a 36% peak-to-trough decline. In 2023–24 and 2024–25 it placed nearly twice as many bets as in many earlier seasons. Compounding that volume helps explain the unusually large returns of +154% and +332%.
+Even in that simulation the portfolio lost 15.9% in 2017–18 and experienced a 35% peak-to-trough decline. In 2023–24 and 2024–25 it placed nearly twice as many bets as in many earlier seasons. Compounding that volume helps explain the unusually large returns of +138% and +310%.
 
 ### Results that need a fresh sample
 
 - Totals with a two- to three-point gap won 52.2% of 1,535 bets. The 522 picks with larger gaps won 61.5%. The break-even rate was 52.4%.
 - A league scoring adjustment added many picks after 2023. The games that qualified only because of that adjustment won 49.6% of the time.
 - The midseason totals pattern and the proposed one-point limit on line movement failed to repeat. The early spread rule went 7–2 on the dates used to design it and 4–8 afterward.
-- Adding month and side to the stake model moved log loss from 0.68821 to 0.68822. That offers little evidence of better forecasts.
+- Adding month and side to the stake model left log loss at 0.68822. That offers little evidence of better forecasts.
 
 ## Data
 

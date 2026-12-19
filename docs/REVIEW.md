@@ -1,6 +1,6 @@
 # NBA opening spreads in seven seasons
 
-Moving the opening spread partway toward an independent forecast produced 702 picks in about 8,200 regular-season games. The return was 7.6% per unit at a single book. The larger figure of 11.5% assumes access to nine books, a comparison I could observe directly in only one season.
+Moving the opening spread partway toward an independent forecast produced 706 picks in about 8,200 regular-season games. The return was 6.7% per unit at a single book. The larger figure of 10.6% assumes access to nine books, a comparison I could observe directly in only one season.
 
 [Model inputs](OVERVIEW.md) · [Full simulation](SIM_REPORT_OFFSET.md) · [Results at later prices](STRATEGIES.md#what-survives-at-later-prices) · [Limitations](LIMITATIONS.md)
 
@@ -10,28 +10,28 @@ First I estimate the home team's margin without using a betting line. A ridge re
 
 Before each season I use earlier seasons to select from 600 combinations of minimum gap, eligible sides and months. Each qualifying game counts as one unit at −110, held through the final score. The stakes stay fixed.
 
-The December 1, 2026 calculation uses corrected 2024–25 opening lines and the information available the evening before each game. I fit the weights on prior seasons.
+The December 18, 2026 calculation uses corrected 2024–25 opening lines and the information available the evening before each game. I fit the weights on prior seasons.
 
 ## Results, 2019-26
 
 | Season | Bets | Units, nine books | Return, nine books | Return, one book | Sharpe |
 |---|---|---|---|---|---|
 | 2019-20 | 53 | +6.3 | +11.9% | +9.9% | 0.9 |
-| 2020-21 | 80 | +10.2 | +12.8% | +11.0% | 1.2 |
-| 2021-22 | 57 | +9.9 | +17.3% | +15.6% | 1.5 |
+| 2020-21 | 79 | +9.3 | +11.8% | +10.0% | 1.1 |
+| 2021-22 | 60 | +6.9 | +11.5% | +9.8% | 1.0 |
 | 2022-23 | 84 | +2.6 | +3.0% | +2.3% | 0.3 |
-| 2023-24 | 144 | +8.5 | +5.9% | +0.8% | 0.8 |
+| 2023-24 | 145 | +7.5 | +5.2% | +0.1% | 0.7 |
 | 2024-25 | 168 | +23.5 | +14.0% | +8.0% | 1.8 |
-| 2025-26 | 116 | +19.9 | +17.2% | +11.9% | 2.2 |
-| **All seven** | **702** | **+80.9** | **+11.5%** | **+7.6%** | **1.2** |
+| 2025-26 | 117 | +18.9 | +16.2% | +11.0% | 2.1 |
+| **All seven** | **706** | **+75.0** | **+10.6%** | **+6.7%** | **1.2** |
 
 Return is profit per unit staked, and Sharpe is annualised on the days the strategy bets, about 49 a season. The nine-book column takes the best price among nine books, which was observed directly only in 2023-24 (7.7 books a game at the open) and is modelled from a single book in the other seasons; the one-book column is what was actually on offer, and about two thirds of the return survives there.
 
 ![equity](../charts/review_equity.png)
 
-*Cumulative units for both arms, flat 1 unit a bet at the opening spread and −110. The corrected line ends at +80.9 units on 702 bets with a largest drawdown of 10.3 units; betting the market-blind model directly ends at +80.5 units on 801 bets with a drawdown of 16.6.*
+*Cumulative units for both arms, flat 1 unit a bet at the opening spread and −110. The corrected line ends at +75.0 units on 706 bets with a largest drawdown of 10.3 units; betting the market-blind model directly ends at +88.4 units on 1,190 bets with a drawdown of 15.9.*
 
-All seven seasons are profitable. Averaging the seasons equally gives +11.7% at nine books with a 95% interval of +6.7% to +16.8%, and +8.5% at one book with an interval of +3.6% to +13.4%. Both exclude zero, and the result should still be held loosely: the same backtest returned between +5.8% and +12.4% on five successive states of the data in November 2026, the interval contained zero on three of them, and seven seasons is a small sample.
+All seven seasons are profitable. Averaging the seasons equally gives +10.5% at nine books with a 95% interval of +6.2% to +14.9%, and +7.3% at one book with an interval of +3.3% to +11.3%. Both exclude zero, and the result should still be held loosely: the same backtest returned between +5.8% and +12.4% on five successive states of the data in November 2026, the interval contained zero on three of them, and seven seasons is a small sample.
 
 <!--PAGEBREAK-->
 
@@ -60,7 +60,7 @@ The inputs are public: box scores, the daily NBA injury report, DARKO player rat
 
 | All games, 2019-26 | Opening line | Closing line | Corrected line | Market-blind model |
 |---|---|---|---|---|
-| **Log loss** | 0.6073 | **0.5980** | 0.6048 | 0.6112 |
+| **Log loss** | 0.6073 | **0.5980** | 0.6047 | 0.6111 |
 
 The corrected line beats the opener in six of seven seasons and recovers about a quarter of what the market learns between the open and the close. The market-blind model alone is worse than the opener in six of seven, which is why the strategy is built as a correction to the line and not as a forecast that competes with it.
 
@@ -68,9 +68,9 @@ The corrected line beats the opener in six of seven seasons and recovers about a
 
 | | Bets | Result |
 |---|---|---|
-| Walk-forward selection, 2019-26 (this review) | 702 | +7.6% at one book |
-| Fixed rule, corrected line 2 or more points from the opener, 2012-26 | 814 | 56.3% won, +7.4% at one book |
-| Market-blind model with the same selection, 2019-26 | 801 | +7.2% at one book, two losing seasons |
+| Walk-forward selection, 2019-26 (this review) | 706 | +6.7% at one book |
+| Fixed rule, corrected line 2 or more points from the opener, 2012-26 | 816 | 56.1% won, +7.1% at one book |
+| Market-blind model with the same selection, 2019-26 | 1,190 | +4.5% at one book, one losing season |
 
 The fixed rule and the walk-forward selection agree to within a fraction of a point, which is some reassurance that the return does not depend on the selection procedure. The project's betting engine combines the fixed spread rule with a totals rule and sizes bets by confidence; its results are on the engine page.
 
@@ -82,11 +82,11 @@ The fixed rule and the walk-forward selection agree to within a fraction of a po
 
 | Books | 2019-26 return |
 |---|---|
-| 1, as observed | +7.6% |
-| 2 | +9.0% |
-| 5 | +10.6% |
-| **9** | **+11.5%** |
-| 9, with a charge for prices far from the next book | +9.9% |
+| 1, as observed | +6.7% |
+| 2 | +8.1% |
+| 5 | +9.7% |
+| **9** | **+10.6%** |
+| 9, with a charge for prices far from the next book | +9.0% |
 
 The ladder flattens quickly, because books often post the same number.
 

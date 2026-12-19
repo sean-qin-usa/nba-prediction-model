@@ -34,7 +34,9 @@ from d200_participation import (STATUSES, logistic_fit,           # noqa: E402
 from nbapred.db import connect                                    # noqa: E402
 from nbapred import teams as T                                    # noqa: E402
 
-OUT = ROOT / "data" / "p_out.csv.gz"
+import os                                                         # noqa: E402
+# D307: POUT_REAL writes the artifact under another name; the default file is the certified one.
+OUT = ROOT / "data" / os.environ.get("POUT_REAL", "p_out.csv.gz")
 
 
 def main():

@@ -28,16 +28,16 @@ I converted each margin into a win probability using a scale estimated on prior 
 
 | | Opening line | Closing line | Corrected line | Market-blind model |
 |---|---|---|---|---|
-| Log loss, all games | 0.6073 | 0.5980 | 0.6048 | 0.6112 |
-| Against the opener | — | −0.0093 | −0.0025 | +0.0039 |
+| Log loss, all games | 0.6073 | 0.5980 | 0.6047 | 0.6111 |
+| Against the opener | — | −0.0093 | −0.0026 | +0.0038 |
 
 | Season | Opening line | Closing line | Corrected line | Market-blind model |
 |---|---|---|---|---|
 | 2019-20 | 0.6102 | 0.6096 | 0.6106 | 0.6220 |
-| 2020-21 | 0.6257 | 0.6174 | 0.6251 | 0.6348 |
-| 2021-22 | 0.6170 | 0.6039 | 0.6142 | 0.6190 |
+| 2020-21 | 0.6257 | 0.6174 | 0.6248 | 0.6340 |
+| 2021-22 | 0.6170 | 0.6039 | 0.6141 | 0.6189 |
 | 2022-23 | 0.6326 | 0.6239 | 0.6291 | 0.6331 |
-| 2023-24 | 0.5923 | 0.5825 | 0.5902 | 0.5971 |
+| 2023-24 | 0.5923 | 0.5825 | 0.5901 | 0.5970 |
 | 2024-25 | 0.5966 | 0.5809 | 0.5905 | 0.5911 |
 | 2025-26 | 0.5800 | 0.5727 | 0.5780 | 0.5867 |
 
@@ -59,13 +59,13 @@ For this comparison I selected the threshold, side and part of the season using 
 
 | 2019-26 | Market-blind | Corrected line |
 |---|---|---|
-| Bets | 801 | 702 |
-| Return at one book, as observed | +7.2% | +7.6% |
-| Return at the best of nine books, modelled | +10.1% | +11.5% |
-| Units won at nine books | +80.5 | +80.9 |
-| Seasons in profit | 5 of 7 | 7 of 7 |
-| 95% interval on the season average, nine books | −0.5% to +18.5% | +6.7% to +16.8% |
-| Largest drawdown | 16.6 units | 10.3 units |
+| Bets | 1,190 | 706 |
+| Return at one book, as observed | +4.5% | +6.7% |
+| Return at the best of nine books, modelled | +7.4% | +10.6% |
+| Units won at nine books | +88.4 | +75.0 |
+| Seasons in profit | 6 of 7 | 7 of 7 |
+| 95% interval on the season average, nine books | +0.1% to +15.1% | +6.2% to +14.9% |
+| Largest drawdown | 15.9 units | 10.3 units |
 
 The corrected forecast's interval excludes zero in this run. Across five versions of the data, the estimated return moved between 5.8% and 12.4% and three intervals included zero. I also chose features after looking at recent seasons. See the [corrected forecast](SIM_REPORT_OFFSET.md#how-far-to-trust-that-interval) and [basketball forecast](SIM_REPORT.md) reports for the season-by-season comparisons.
 

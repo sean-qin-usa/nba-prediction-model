@@ -54,7 +54,7 @@ first = R.season.isin(seas[:3]); R.loc[first, "p_out"] = fit(R.loc[first, F].to_
 V = R[~R.insample].dropna(subset=["p_out"]).copy(); ll = lambda p, y: float((-(y * np.log(np.clip(p, 1e-4, 1 - 1e-4)) + (1 - y) * np.log(np.clip(1 - p, 1e-4, 1 - 1e-4)))).mean())
 print(f"\nwalk-forward {seas[3]}..{seas[-1]}: {len(V)} rows | log loss synthetic {ll(V.p_out, V.out):.4f} vs base rate {ll(np.full(len(V), V.out.mean()), V.out):.4f} | calibration by decile:")
 V["dec"] = pd.qcut(V.p_out, 10, duplicates="drop"); print(V.groupby("dec", observed=True).agg(n=("out", "size"), said=("p_out", "mean"), happened=("out", "mean")).round(3).to_string())
-real = pd.read_csv("data/p_out.csv.gz"); real["game_date"] = pd.to_datetime(real.game_date); W = V[V.season >= "2021-22"].merge(real.rename(columns={"p_out": "p_real"}), on=["game_date", "player_id"], how="left"); W["p_real"] = W.p_real.fillna(0.02)
+real = pd.read_csv("data/" + os.environ.get("POUT_REAL", "p_out.csv.gz")); real["game_date"] = pd.to_datetime(real.game_date); W = V[V.season >= "2021-22"].merge(real.rename(columns={"p_out": "p_real"}), on=["game_date", "player_id"], how="left"); W["p_real"] = W.p_real.fillna(0.02)
 mw = W.mins / W.mins.sum()
 print(f"\n2021-26, same players: log loss real feed {ll(W.p_real, W.out):.4f} | synthetic {ll(W.p_out, W.out):.4f} | base {ll(np.full(len(W), W.out.mean()), W.out):.4f} | corr(real, synthetic) {np.corrcoef(W.p_real, W.p_out)[0, 1]:.2f}")
 tg = W.assign(act=W.out * W.mins, er=W.p_real * W.mins, es=W.p_out * W.mins).groupby(["game_id", "team_id"])[["act", "er", "es"]].sum()

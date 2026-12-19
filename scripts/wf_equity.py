@@ -246,6 +246,8 @@ def main():
     best_net = max(r["net"] for r in winrows)
     elig = [r for r in winrows if r["net"] >= best_net - BAND]
     chosen = max(elig, key=lambda r: r["W"])
+    if os.environ.get("WF_FORCE_WINDOW"):      # D307: hold a window fixed to separate a data change from a re-selection; off by default
+        chosen = next(r for r in winrows if r["name"] == os.environ["WF_FORCE_WINDOW"])
     runner = max([r for r in winrows if r is not chosen], key=lambda r: r["net"])
     say(f"\nbest net-of-null: {max(winrows, key=lambda r: r['net'])['name']} "
         f"{100*best_net:+.2f}")
