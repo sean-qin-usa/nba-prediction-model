@@ -1,20 +1,16 @@
-# NBA opening-spread model and strategy review
+# NBA opening spreads in seven seasons
 
-Code, data pipeline and the full research register: **github.com/sean-qin-usa/nba-prediction-model**
+Moving the opening spread partway toward an independent forecast produced 702 picks in about 8,200 regular-season games. The return was 7.6% per unit at a single book. The larger figure of 11.5% assumes access to nine books, a comparison I could observe directly in only one season.
 
-*Figures recomputed on 1 December 2026 from the same data as the engine and strategies pages: 2024-25 opening lines repaired, the model's pieces weighted from earlier seasons only, and every game priced on what was known the evening before, when the opener posts.*
+[Model inputs](OVERVIEW.md) · [Full simulation](SIM_REPORT_OFFSET.md) · [Results at later prices](STRATEGIES.md#what-survives-at-later-prices) · [Limitations](LIMITATIONS.md)
 
 ## Strategy
 
-Directional bets against the opening point spread in NBA regular-season games. A market-blind margin model prices every game, and its disagreement with the opening spread is then spent, at about a third of face value, as a correction to that spread:
+First I estimate the home team's margin without using a betting line. A ridge regression then uses the difference between that estimate and the opener, the teams' relative rest and the size of the spread. On average it moves the opener about a third of the way toward the model.
 
-```
-corrected line = opening line + f(model − opener, rest difference, size of the spread)
-```
+Before each season I use earlier seasons to select from 600 combinations of minimum gap, eligible sides and months. Each qualifying game counts as one unit at −110, held through the final score. The stakes stay fixed.
 
-where `f` is a ridge regression shrunk hard toward zero and refitted each season on earlier seasons only. One side is taken when the corrected line still disagrees with the opener by more than a threshold. Every position is one side of one game at −110, entered at the open and held to the final score, with no hedge and no exit, and each bet is a flat 1 unit, so returns do not compound.
-
-Selection is what the strategy consists of. The threshold, the sides that qualify and the part of the season that is played are chosen before each season from a fixed menu of 600 configurations, using earlier seasons only, and nothing is refitted on the season being scored. Over 2019-26 that selects 702 bets from about 8,200 games, roughly one game in twelve.
+The December 1, 2026 calculation uses corrected 2024–25 opening lines and the information available the evening before each game. I fit the weights on prior seasons.
 
 ## Results, 2019-26
 
