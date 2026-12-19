@@ -1,14 +1,18 @@
-# Backtest: betting the market-blind model at the opener
+# Testing the independent margin forecast
 
-This is the market-blind arm of the walk-forward spread backtest, and its companion, [SIM_REPORT_OFFSET.md](SIM_REPORT_OFFSET.md), bets the corrected line through the same machinery on the same games. Every figure on this page was recomputed on 2026-12-01 from the data behind the [engine](ENGINE.md) and [strategies](STRATEGIES.md) pages: opening lines repaired for 2024-25, the model's pieces weighted from earlier seasons only, and every game priced on what was known the evening before, when the opener posts.
+How well would the basketball forecast do if it never saw an opening line? I used the line only after predicting the home team's margin, to decide which games qualified and to grade the picks.
+
+[Adjusted forecast](SIM_REPORT_OFFSET.md) · [Model details](OVERVIEW.md) · [Fixed thresholds](STRATEGIES.md) · [Variable stakes](ENGINE.md)
 
 ## The strategy
 
-A margin model that never sees a price forecasts every regular-season game, and a bet is placed when its forecast is far enough from the opening spread. Each bet is one unit at −110 on one side of one game, placed at the opener and held to the final score, with no hedge and no exit. How far the forecast must be from the spread, which sides qualify and which part of the season is played are chosen before each season from a fixed menu of 600 configurations, using earlier seasons only, and nothing is refitted on the season being scored.
+I compare the predicted margin with the opening spread and take the side the model favors when the gap clears that season's cutoff.
+
+Before each season I choose among 600 combinations of gap, side and part of the season using earlier games only. Each pick risks one unit at −110 and settles at the final score. The December 1, 2026 run includes the repaired 2024–25 opening lines and uses the evening before each game as the information cutoff.
 
 ## Results, 2019-26
 
-Seven seasons, 801 bets. Dollar figures assume a flat $10,000 a bet and the best price among nine books; only 2023-24 has several books actually observed at the open, so the one-book figures further down are the ones that were really available.
+Across seven seasons, 801 picks returned 7.2% per unit at one book. The dollar amounts below illustrate a fixed $10,000 stake at the best of nine books. Only 2023–24 has multiple observed opening prices. For every other season, the nine-book comparison is modeled.
 
 | Window | Betting days | Net | Per day | Sharpe | Winning days | Largest drawdown | Bets a day | Return per dollar staked |
 |---|---|---|---|---|---|---|---|---|
