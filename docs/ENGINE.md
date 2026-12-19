@@ -1,20 +1,18 @@
-# The betting engine
+# What happens when the model varies the stake?
 
-This page asks what happens when every rule on the [strategies page](STRATEGIES.md) is used at once. The engine bets by size of disagreement, by time of season and by side, and sizes each stake to the estimated edge. Each season is bet with rules learned from earlier seasons.
+The [main backtest](../README.md) risks one unit on each pick. Here I let the stake depend on the estimated probability of winning. Over 11 seasons the combined rules returned 9.4% per unit staked, with a median compounded season of +53.2%. The largest drawdown was 36%.
 
-Per unit staked the engine returns about +9%, and between -3% and +18% across the 11 seasons. Compounded at quarter Kelly that is a median season of +53% of bankroll, with 10 of the 11 seasons profitable and 2017-18 down 15.9%. The season returns are the same edge multiplied by stake size, and all of it assumes the opening line can be bet at size, so this page is an upper bound and not the result we would run: graded at the closing line the totals rule, which supplies most of the engine's bets, wins 51.4% ([what survives at later prices](STRATEGIES.md#what-survives-at-later-prices)).
+The simulation assumes every opening price was available for the full stake. That matters especially for totals, which account for most of the picks. At closing prices the same totals picks won only 51.4%, below the 52.4% needed to break even at −110. See the [price comparison](STRATEGIES.md#what-survives-at-later-prices).
 
-![season return by season](../charts/engine_by_season.png)
+![Compounded return by season](../charts/engine_by_season.png)
 
-![return per unit staked by season](../charts/engine_per_unit.png)
+![Profit per unit staked by season](../charts/engine_per_unit.png)
 
 ## How it works
 
-The candidates are the 6,009 games from 2012-13 to 2025-26 where the spread model or the totals model is 1.5 or more points from the opening line. Each model's prediction for a season comes from a fit on earlier seasons, and that includes the weights that combine the spread model's five pieces, which are refitted before each season on the seasons before it ([how the pieces are weighted](STRATEGIES.md#how-the-pieces-are-weighted)). The spread model knows who is expected to play from the injury-report feed where one exists (December 2018 on) and from a synthetic feed built from box scores before that; the [strategies page](STRATEGIES.md#knowing-who-plays) shows what each is worth. Both models price a game with what was known the evening before it, when the opening line is posted, so the previous night's results are not used; an earlier version of this page did use them, and [the strategies page](STRATEGIES.md#priced-the-evening-before) shows what that was worth.
+I started with 6,009 games from 2012–13 through 2025–26 where at least one model disagreed with the opener by 1.5 points or more. Each forecast uses information available the evening before the game. For earlier seasons I reconstructed [availability](STRATEGIES.md#knowing-who-plays) from box scores. The [weights](STRATEGIES.md#how-the-pieces-are-weighted) come from earlier seasons.
 
-For each test season, a regression is fitted on the candidates of earlier seasons. It estimates whether a bet wins from the size of the gap, the market, the part of the season and the side taken. The stake is a quarter of the Kelly stake that probability implies. There is no bet at or below break-even, and no more than 25% of the bankroll is at risk on one night.
-
-The test seasons are 2015-16 to 2025-26, and nothing from a test season is used to bet it.
+The first test season is 2015–16. Before each season, I fit a regression on previous candidates to estimate how often a pick would win given the gap, market, month and side. A pick below or at break-even gets no stake. Otherwise the simulation uses one quarter of the Kelly fraction, with at most 25% of the bankroll at risk on any one night.
 
 ## Results at quarter Kelly
 
