@@ -288,8 +288,17 @@ def scan(dry: bool = False) -> int:
         print(f"[EARLY] nothing newly in window ({len(have)} games on record)")
         return 0
     rows = []
+    from nbapred.engine.slate import non_regular_on
     for gd in sorted({t[0] for t in todo}):
-        batch = [t for t in todo if t[0] == gd]
+        # Regular season only, as in the backtest and the moneyline engine (D178, D306).
+        skip = non_regular_on(gd)
+        for t in todo:
+            if t[0] == gd and (t[1], t[2]) in skip:
+                print(f"  [EARLY] {id2ab[t[2]]}@{id2ab[t[1]]} {gd} is not a regular-season "
+                      f"game, not priced")
+        batch = [t for t in todo if t[0] == gd and (t[1], t[2]) not in skip]
+        if not batch:
+            continue
         prev = gd - dt.timedelta(days=1)
         played_prev = {r[0] for r in con.execute("""SELECT DISTINCT team_id FROM nba_games
             WHERE game_date = ? AND game_id LIKE '002%'""", [prev]).fetchall()}
@@ -345,7 +354,7 @@ def settle() -> int:
     ab2name = {id2ab[i]: n for n, i in name2id.items()}
     days = sorted({str(r[0] + dt.timedelta(days=k)) for r in open_rows for k in (-1, 0, 1)})
     snaps = spread_snapshots(days)
-    ups = []
+    ups, voids = [], []
     for gd, home, away, side, taken, price, stake, tip in open_rows:
         res = con.execute("""SELECT max(CASE WHEN is_home THEN pts END),
                 max(CASE WHEN NOT is_home THEN pts END) FROM nba_games
@@ -358,6 +367,12 @@ def settle() -> int:
                   AND h.is_home AND NOT a.is_home AND h.team_abbrev = ? AND a.team_abbrev = ?""",
                               [gd, home, away]).fetchone()
         if not res or res[0] is None or res[1] is None:
+            # Played, but not as a regular-season game (NBA Cup final, playoffs): outside
+            # the games the rule is defined on, so the row is voided, never graded (D306).
+            if con.execute("""SELECT count(*) FROM nba_games WHERE game_date = ?
+                    AND game_id NOT LIKE '002%' AND wl IS NOT NULL
+                    AND team_abbrev IN (?, ?)""", [gd, home, away]).fetchone()[0] >= 2:
+                voids.append([dt.datetime.now(UTC), gd, home, away])
             continue
         margin = int(res[0] - res[1])
         m_close = None
@@ -376,6 +391,14 @@ def settle() -> int:
         w.executemany("""UPDATE early_paper SET m_close=?, clv_pts=?, margin_actual=?,
             outcome=?, pnl_units=?, settled_ts=? WHERE game_date=? AND home=? AND away=?""", ups)
         w.close()
+    if voids:
+        w = be._write_retry()
+        w.executemany("""UPDATE early_paper SET bucket='VOID', stake_units=0, pnl_units=0,
+            wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, settled_ts=?,
+            detail = detail || ' | void: not a regular-season game'
+            WHERE game_date=? AND home=? AND away=?""", voids)
+        w.close()
+        print(f"[EARLY] voided {len(voids)} (not regular-season games)")
     print(f"[EARLY] settled {len(ups)}/{len(open_rows)}")
     return len(ups)
 

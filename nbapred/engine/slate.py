@@ -85,6 +85,34 @@ def todays_games():
     return filter_regular_season(games, where="scoreboard")
 
 
+def non_regular_on(day: dt.date) -> set:
+    """{(home_team_id, away_team_id)} of games on `day` that are NOT regular-season
+    games (NBA Cup final, All-Star, play-in, playoffs), from the NBA scoreboard.
+
+    For the views that take their slate from an odds feed, which lists every game with
+    a price. The day's first good answer is cached. On a scoreboard failure with no
+    cache this returns an empty set and says so: the views then price the game, and
+    their settlement step voids any row whose game turns out not to be 002."""
+    import json
+    from pathlib import Path
+    from nba_api.stats.endpoints import scoreboardv2
+    cache = (Path(__file__).resolve().parent.parent.parent / "data" / "raw"
+             / "scoreboard_cache" / f"ahead_{day}.json")
+    try:
+        sb = scoreboardv2.ScoreboardV2(game_date=day.strftime("%Y-%m-%d"), timeout=30)
+        games = [(str(r.GAME_ID), int(r.HOME_TEAM_ID), int(r.VISITOR_TEAM_ID))
+                 for r in sb.game_header.get_data_frame().itertuples()]
+        if games:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(games))
+    except Exception as e:  # noqa: BLE001
+        if not cache.exists():
+            print(f"scoreboard unavailable for {day}, game types not checked: {e}")
+            return set()
+        games = [tuple(g) for g in json.loads(cache.read_text())]
+    return {(h, a) for gid, h, a in games if not is_regular_season(gid)}
+
+
 def b2b_teams(con, day: dt.date) -> set:
     """{team_id} that played a REGULAR-SEASON game on `day` (i.e. are on a
     back-to-back for `day + 1`).  Extracted from `slate_context` by D178 so the

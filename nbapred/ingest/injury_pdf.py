@@ -243,8 +243,22 @@ def parse_pdf(path: Path) -> list[dict]:
             last_was_player = False   # blank breaks below-adjacency, keeps pending
             continue
         s = line.strip()
+        if "NOT YET SUBMITTED" in line:
+            # D306: the line still carries the game date, matchup and team when it is the
+            # first line of its block. Skipping it whole left the PREVIOUS date in force,
+            # so when the first team of the next day's first game had not submitted, every
+            # next-day row in the report was filed under the report's own day.
+            for f in re.split(r"\s{2,}", s):
+                if DATE.match(f):
+                    gdate = f
+                elif MATCH.match(f):
+                    matchup = f
+                elif f in _team_names():
+                    team = f
+            pending = ""; last_was_player = False
+            continue
         if (HDR.search(line) or s.startswith("Injury Report:")
-                or s.startswith("Page ") or "NOT YET SUBMITTED" in line):
+                or s.startswith("Page ")):
             pending = ""; last_was_player = False
             continue
         m = STATRX.search(line.rstrip())

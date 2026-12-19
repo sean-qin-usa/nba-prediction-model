@@ -3,7 +3,7 @@
 
 Rewrites two places in ../nba-prediction-model and nothing else:
   docs/SEASON_2026_27.md   the section "## Live paper views, from November 16"
-  README.md                the whole "This season" section (live rows only)
+  README.md                the figures in the "Paper results" section (its prose is left alone)
 Commit and push are left to the caller. Read-only on the database.   usage: scripts/publish_live_record.py
 """
 import re, sys, time, datetime as dt
@@ -60,7 +60,7 @@ The totals view bets when the model is 2 or more points from the total on screen
 
 That is {rec([r[6] for r in tdone])} for {sg(t_units)} units, and {vs_close(t_clv)}. A second arm logs the same model with its coefficients refitted on the repaired 2024-25 opening lines (see the [engine page](ENGINE.md#a-repair-to-the-2024-25-opening-lines)); its predictions differ by {mean_diff:.2f} points on average, and {refit}.
 
-The day-before spread view bets when the market-blind model is 5 or more points from the line. From December 11 the model's pieces are combined with the walk-forward weights the backtest uses, so that the live bets and the headline backtest come from the same model; the bets before that date combined the pieces with their original weights.{since}
+The day-before spread view bets when the market-blind model is 5 or more points from the line. From December 11 the model's pieces are combined with the walk-forward weights the backtest uses, so that the live bets and the headline backtest come from the same model; the bets before that date combined the pieces with their original weights.{since} Two corrections were made on December 18. The view had logged a bet on the NBA Cup final of December 11, which is not a regular-season game and so lies outside the games the rule and its backtest are defined on; that row is voided and counted nowhere (the bet would have won), and the view now prices regular-season games only. A fault in the report loader had also been hiding the next day's injury report on about a quarter of evenings, so 37 of the first 200 games were priced without a report that had been published; repricing those evenings with the report moves the model by half a point on average and changes none of the booked bets, which stay as logged.
 
 | Date | Game | Bet | Final margin | Result | Units | Close |
 |---|---|---|---|---|---|---|
@@ -73,18 +73,20 @@ p = PUB / "docs" / "SEASON_2026_27.md"; s = p.read_text(); a = s.index("## Live 
 def row(name, w, n, units, clv):
     return f"| {name} | {w}-{n - w} | {100 * w / n:.1f}% | {sg(units)} | {sg(units / n)} | {clv} |" if n else f"| {name} | 0-0 | n/a | +0.00 | n/a | n/a |"
 tw, tn = sum(1 for r in tdone if r[6] == 1), sum(1 for r in tdone if r[6] in (0, 1)); sw, sn = sum(1 for r in sdone if r[6] == 1), sum(1 for r in sdone if r[6] in (0, 1))
-readme = f"""## This season, 2026-27
-
-Paper bets logged as they happened, through {through} ({games} games played), with no real money staked.
-
-| Bet type | Record | Win rate | Units | Per bet | Beat the close by |
-|---|---|---|---|---|---|
-{row("Totals (since Nov 16)", tw, tn, t_units, sg(t_clv, 1) + " points")}
-{row("Day-before spread (since Nov 16)", sw, sn, s_units, sg(s_clv, 1) + " points")}
-{row("Moneyline (since Oct 21)", int(ml[1]), int(ml[0]), ml[2], "none")}
-
-Break-even is 52.4% for totals and spreads and {100 * ml[4]:.1f}% for the moneyline book, which backs favourites. These samples are too small to settle anything; the [season page](docs/SEASON_2026_27.md#live-paper-views-from-november-16) lists every bet, along with replays of the weeks before the live views started.
-
-"""
-p = PUB / "README.md"; s = p.read_text(); a = s.index("## This season, 2026-27"); b = s.index("## Pages"); p.write_text(s[:a] + readme + s[b:])
+# README: the "Paper results" section is hand-written prose; only its figures are replaced.
+U = lambda x, n=2: sg(x, n).replace("-", "\u2212")
+def rrow(name, w, n, units, clv): return f"| {name} | {w}\u2013{n - w} | {U(units)} | {clv} |"
+p = PUB / "README.md"; s = p.read_text(); a = s.index("## Paper results through"); b = s.index("## Further reading"); blk = s[a:b]
+ml_wr, ml_be = 100 * ml[1] / ml[0], 100 * ml[4]
+ml_sentence = (f"The moneyline picks favor heavy favorites, so even a {ml_wr:.1f}% win rate is close to their {ml_be:.1f}% break-even rate." if ml_wr >= ml_be
+               else f"The moneyline picks favor heavy favorites, and their {ml_wr:.1f}% win rate is just under their {ml_be:.1f}% break-even rate.")
+for pat, rep in [(r"## Paper results through [^\n]*", f"## Paper results through {through}, {last.year}"),
+                 (r"\| Day-before spread \|[^\n]*", rrow("Day-before spread", sw, sn, s_units, U(s_clv, 1))),
+                 (r"\| Total \|[^\n]*", rrow("Total", tw, tn, t_units, U(t_clv, 1))),
+                 (r"\| Moneyline \|[^\n]*", rrow("Moneyline", int(ml[1]), int(ml[0]), ml[2], "\u2014")),
+                 (r"The moneyline picks favor heavy favorites,[^.]*\.\d%[^.]*\.\d% break-even rate\.", ml_sentence)]:
+    blk, k = re.subn(pat, lambda m, rep=rep: rep, blk, count=1)
+    if k != 1: sys.exit(f"README layout changed: nothing matches {pat!r}")
+p.write_text(s[:a] + blk + s[b:])
+p = PUB / "docs" / "SEASON_2026_27.md"; p.write_text(re.sub(r"\[Paper picks through [^\]]*\]", f"[Paper picks through {through}]", p.read_text(), count=1))
 print(f"through {through} ({games} games) | totals {rec([r[6] for r in tdone])} {sg(t_units)}u clv {sg(t_clv, 2)} | spread {rec([r[6] for r in sdone])} {sg(s_units)}u clv {sg(s_clv, 2)} | moneyline {int(ml[1])}-{int(ml[0] - ml[1])} {sg(ml[2], 1)}u | open: {'; '.join(pend) or 'none'}")
