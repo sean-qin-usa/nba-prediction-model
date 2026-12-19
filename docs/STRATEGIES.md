@@ -1,16 +1,16 @@
-# Betting strategies
+# Which NBA forecasts held up at later prices?
 
-This page lists every strategy tried on top of the model, what it returned, and why. Each explanation comes with the number that backs it, and the headings say where one is partial or missing. Where a plausible story failed its check, it appears under rejected.
+I tested spreads and totals on regular-season games from 2012–13 to 2025–26. Both looked profitable at the opening price. When I kept the same picks and graded them at the close, spreads won 53.7% and totals won 51.4%. At −110 odds, the difference puts them on opposite sides of break-even.
 
-Unless stated, results are the walk-forward backtest for 2012-13 to 2025-26. Each season is scored by a model fitted on earlier seasons, bets are priced at the opening line at -110, and stakes are flat. This season's results are in [SEASON_2026_27.md](SEASON_2026_27.md).
+[Price comparison](#what-survives-at-later-prices) · [Spread rule](#spread-rule) · [Totals rule](#totals-rule) · [Rejected ideas](#tried-and-rejected) · [Current season](SEASON_2026_27.md)
 
 ## ROI and cover rate
 
-ROI is per bet: it is profit divided by the amount staked, so +6% means each 1-unit bet returned 0.06 units on average. The return over a season then depends on how much is staked: ROI times the number of bets times the stake size. The totals rule earns +4.1% over about 147 bets, which at 1% of the starting bankroll per bet comes to 0.041 x 147 x 1%, or about +6% of bankroll.
+Cover rate is the share of bets won. At −110 a win earns about 0.91 units for every unit risked, so a rule needs to win 52.4% of its bets to break even.
 
-Cover rate is the share of bets won, and at -110 the break-even is 52.4%.
+Return on investment (ROI) divides profit by the total amount staked. For example, the totals rule averaged about 147 bets a season and earned 4.1% per unit at the opener. Risking 1% of the starting bankroll each time gives about 6% for the season before compounding.
 
-Unless a table says otherwise, everything here assumes the opening line is actually bet; [what survives at later prices](#what-survives-at-later-prices) grades the two main rules without that assumption.
+Unless a table says otherwise, the stakes are flat and the price is the opener. Each season's fit uses earlier seasons only.
 
 ## Summary
 
