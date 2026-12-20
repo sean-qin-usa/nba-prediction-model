@@ -20,6 +20,10 @@ polls ESPN for tomorrow and the day after first (at most once every 20 minutes).
 unchanged: one price per game, at the first poll that shows its total.
   --settle         results and line captured versus the close
   --report         scorecard
+
+BEST-NUMBER ARM (D309, 2026-12-20, prereg Amendment 5). Each newly priced game also stores the best
+main total on the model's side among nine US sportsbooks in the free multi-book log, if that log has
+a poll from the last 15 minutes. Logged only; the booked arm and its rule are unchanged.
 """
 from __future__ import annotations
 
@@ -54,6 +58,14 @@ AHEAD_EVERY_MIN = 20
 DEFAULT_PRICE = 1.909
 ABBREV = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS",
           "PHO": "PHX"}
+# BEST-NUMBER ARM (D309, prereg Amendment 5): logged, never booked. The best main total on the
+# model's side among nine US sportsbooks in the multi-book log (scripts/poll_an_lines.py).
+AN_LINES = ROOT / "data" / "raw" / "an_lines"
+BEST_BOOKS = {68: "DraftKings", 69: "FanDuel", 75: "BetMGM", 123: "Caesars", 79: "bet365",
+              2988: "Fanatics", 2724: "HardRock", 4620: "theScore", 71: "BetRivers"}
+BEST_FAMILY = {1929: 71, 873: 71, 1238: 71}     # Parx, Play Gun Lake, LeoVegas: BetRivers' supplier
+BEST_MIN_PRICE = 1.80                           # -125 or better, so alternate lines are left out
+BEST_MAX_AGE_MIN = 15
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS totals_paper (
     booked_ts TIMESTAMPTZ, quote_ts TIMESTAMPTZ, game_date DATE, home VARCHAR, away VARCHAR,
@@ -62,10 +74,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS totals_paper (
     features VARCHAR, detail VARCHAR, pred_at_opener DOUBLE, stake_sized DOUBLE,
     pnl_sized DOUBLE, close_line DOUBLE, clv_pts DOUBLE, total_actual INTEGER,
     outcome INTEGER, pnl_units DOUBLE, settled_ts TIMESTAMPTZ, pred_refit DOUBLE,
+    best_line DOUBLE, best_book VARCHAR, best_price DOUBLE, best_n INTEGER, best_ts TIMESTAMPTZ,
     PRIMARY KEY (game_date, home, away))"""
 COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "commence_ts", "lead_hours",
         "line", "stated_opener", "pred", "bucket", "side", "price_decimal", "stake_units",
-        "features", "detail", "pred_at_opener", "stake_sized", "pred_refit"]
+        "features", "detail", "pred_at_opener", "stake_sized", "pred_refit",
+        "best_line", "best_book", "best_price", "best_n", "best_ts"]
 
 
 def _num(s) -> float:
@@ -180,8 +194,71 @@ def settle_one(side: str, line: float, price: float, stake: float, total: int,
 
 
 def _migrate(w) -> None:
-    for col in ("stake_sized", "pnl_sized", "pred_refit"):
+    for col in ("stake_sized", "pnl_sized", "pred_refit", "best_line", "best_price"):
         w.execute(f"ALTER TABLE totals_paper ADD COLUMN IF NOT EXISTS {col} DOUBLE")
+    for col, typ in (("best_book", "VARCHAR"), ("best_n", "INTEGER"), ("best_ts", "TIMESTAMPTZ")):
+        w.execute(f"ALTER TABLE totals_paper ADD COLUMN IF NOT EXISTS {col} {typ}")
+
+
+def an_snapshot(now: dt.datetime) -> dict | None:
+    """The newest poll in the multi-book log, if it is at most BEST_MAX_AGE_MIN minutes old.
+    Never raises: with no usable snapshot the best-number columns stay empty."""
+    try:
+        for f in sorted(AN_LINES.glob("*.jsonl"))[-2:][::-1]:
+            with open(f, "rb") as fh:
+                fh.seek(0, 2)
+                fh.seek(max(0, fh.tell() - 600_000))
+                lines = [x for x in fh.read().split(b"\n") if x.strip()]
+            for raw in lines[::-1]:
+                try:
+                    s = json.loads(raw)
+                    age = (now - dt.datetime.fromisoformat(s["snapshot_ts"])).total_seconds() / 60
+                except (ValueError, KeyError, TypeError):
+                    continue                    # the first line of the tail may be cut
+                return s if 0 <= age <= BEST_MAX_AGE_MIN else None
+    except Exception as ex:  # noqa: BLE001
+        print(f"[TOTALS] multi-book log unreadable: {str(ex)[:100]}")
+    return None
+
+
+def best_number(snap: dict | None, home: str, away: str, tip: dt.datetime, side: str,
+                line: float, price: float) -> list:
+    """[best_line, best_book, best_price, best_n, best_ts] for the model's side: the lowest main
+    total for an over, the highest for an under, among BEST_BOOKS at BEST_MIN_PRICE or better,
+    and never worse than the number the view itself saw (book 'view'). All None when the log
+    has no snapshot for this scan."""
+    if snap is None:
+        return [None] * 5
+    ts = dt.datetime.fromisoformat(snap["snapshot_ts"])
+    over, cands = side == "over", {}
+    for g in snap.get("games", []):
+        try:
+            same = (ABBREV.get(g["home"], g["home"]) == home and ABBREV.get(g["away"], g["away"]) == away
+                    and abs((dt.datetime.fromisoformat(g["tip"]) - tip).total_seconds()) < 6 * 3600)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not same:
+            continue
+        for bid, v in (g.get("books") or {}).items():
+            b = BEST_FAMILY.get(int(bid), int(bid))
+            tot, odds = v.get("tot"), v.get("tot_o" if over else "tot_u")
+            if b not in BEST_BOOKS or tot is None or odds is None:
+                continue
+            px = _dec(odds)
+            if px < BEST_MIN_PRICE:
+                continue
+            key = (float(tot) if over else -float(tot), -px)
+            if b not in cands or key < cands[b][0]:
+                cands[b] = (key, float(tot), px)
+    if not cands:
+        return [line, "view", price, 0, ts]
+    b, (_, tot, px) = min(cands.items(), key=lambda kv: kv[1][0])
+    gain = (line - tot) if over else (tot - line)
+    if gain > 0:
+        return [tot, BEST_BOOKS[b], px, len(cands), ts]
+    if gain == 0 and px > price:
+        return [line, BEST_BOOKS[b], px, len(cands), ts]
+    return [line, "view", price, len(cands), ts]
 
 
 def _backfill_refit(w) -> int:
@@ -255,6 +332,7 @@ def scan(dry: bool = False) -> int:
     f2 = tt.add_features(g2, tg)
     f2["pred"] = tt.predict(tt.coefficients(), f2)
     at_open = f2.set_index("game_id").pred
+    snap = an_snapshot(now)
     rows = []
     for (h, a, d), e in upcoming:
         r = f.loc[f"UP_{h}_{a}_{d}"]
@@ -265,10 +343,13 @@ def scan(dry: bool = False) -> int:
         rows.append([now, e["last_ts"], d, h, a, e["tip"], lead, e["last"], e["opener"],
                      float(r.pred), bucket, side, price, stake, feats, "stack=D266",
                      float(at_open[f"UP_{h}_{a}_{d}"]), sized_stake(float(r.pred), stake),
-                     None if r.pred_refit != r.pred_refit else float(r.pred_refit)])
+                     None if r.pred_refit != r.pred_refit else float(r.pred_refit)]
+                    + best_number(snap, h, a, e["tip"], side, float(e["last"]), price))
+        bl, bb = rows[-1][-5], rows[-1][-4]
         print(f"  [TOTALS] {a}@{h} {d} line {e['last']} (opened {e['opener']}) pred {r.pred:+.1f} "
               f"(vs opener {at_open[f'UP_{h}_{a}_{d}']:+.1f}, refit {r.pred_refit:+.1f}) -> {bucket} {side} "
-              f"@{price:.2f} lead {lead:.0f}h")
+              f"@{price:.2f} lead {lead:.0f}h"
+              + ("" if bl is None else f" | best number {bl} {bb} ({rows[-1][-2]} books)"))
     if dry:
         print(f"[TOTALS] DRY RUN: {len(rows)} priced, {sum(x[13] > 0 for x in rows)} would be "
               f"booked, nothing written")
@@ -343,6 +424,12 @@ def report() -> None:
             total_actual, close_line FROM totals_paper WHERE pred_refit IS NOT NULL""").fetchall()
     except Exception:  # noqa: BLE001 -- column not there yet
         arm = []
+    try:
+        best = con.execute("""SELECT pred, lead_hours, side, line, price_decimal, best_line,
+            best_price, total_actual, close_line FROM totals_paper
+            WHERE best_line IS NOT NULL""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not there yet
+        best = []
     con.close()
     print("TOTALS VIEW (D266). PAPER. Primary read: line captured vs the close, in points.")
     print(f"{'bucket':7}{'games':>6}{'graded':>7}{'cover%':>8}{'PnL(u)':>8}{'sized':>8}{'CLVpts':>8}"
@@ -353,6 +440,36 @@ def report() -> None:
               f"{nc:6}{lead:7.1f}")
     if arm:
         _report_refit(arm)
+    if best:
+        _report_best(best)
+
+
+def _report_best(best: list) -> None:
+    """Best-number arm (D309, Amendment 5) against the view's own number, on the rows that carry
+    both: same model, same side, same 12-hour rule; the gap is measured from the number taken."""
+    gains = [(ln - bl) if side == "over" else (bl - ln) for _, _, side, ln, _, bl, _, _, _ in best]
+    print(f"BEST-NUMBER ARM (D309, logged since 2026-12-20, never booked): {len(best)} games, a "
+          f"better number at a major book on {sum(g > 0 for g in gains)}, mean gain "
+          f"{sum(gains) / len(gains):+.2f} pts")
+    print(f"{'number':8}{'bets':>6}{'graded':>7}{'won':>5}{'PnL(u)':>8}{'CLVpts':>8}")
+    for lab, use_best in (("view's", False), ("best", True)):
+        n = g = w = nc = 0
+        pnl = clv = 0.0
+        for (pred, lead, side, ln, px, bl, bp, total, close), gain in zip(best, gains):
+            if lead < MIN_LEAD_H or abs(pred) + (gain if use_best else 0.0) < BOOK_AT:
+                continue
+            n += 1
+            if total is None:
+                continue
+            r = settle_one(side, bl if use_best else ln, bp if use_best else px, 1.0, int(total), close)
+            if r["outcome"] is not None:
+                g += 1
+                w += r["outcome"]
+            pnl += r["pnl"]
+            if r["clv_pts"] is not None:
+                clv += r["clv_pts"]
+                nc += 1
+        print(f"{lab:8}{n:6}{g:7}{w:5}{pnl:8.2f}{(clv / nc if nc else float('nan')):8.2f}")
 
 
 def _report_refit(arm: list) -> None:
