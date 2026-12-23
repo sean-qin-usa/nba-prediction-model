@@ -66,6 +66,7 @@ BEST_BOOKS = {68: "DraftKings", 69: "FanDuel", 75: "BetMGM", 123: "Caesars", 79:
 BEST_FAMILY = {1929: 71, 873: 71, 1238: 71}     # Parx, Play Gun Lake, LeoVegas: BetRivers' supplier
 BEST_MIN_PRICE = 1.80                           # -125 or better, so alternate lines are left out
 BEST_MAX_AGE_MIN = 15
+BEST_MAX_FROM_MEDIAN = 2.0                      # Amendment 6: further from the books' median is a stale quote
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS totals_paper (
     booked_ts TIMESTAMPTZ, quote_ts TIMESTAMPTZ, game_date DATE, home VARCHAR, away VARCHAR,
@@ -224,9 +225,9 @@ def an_snapshot(now: dt.datetime) -> dict | None:
 def best_number(snap: dict | None, home: str, away: str, tip: dt.datetime, side: str,
                 line: float, price: float) -> list:
     """[best_line, best_book, best_price, best_n, best_ts] for the model's side: the lowest main
-    total for an over, the highest for an under, among BEST_BOOKS at BEST_MIN_PRICE or better,
-    and never worse than the number the view itself saw (book 'view'). All None when the log
-    has no snapshot for this scan."""
+    total for an over, the highest for an under, among BEST_BOOKS at BEST_MIN_PRICE or better
+    and within BEST_MAX_FROM_MEDIAN points of those books' median, and never worse than the
+    number the view itself saw (book 'view'). All None when the log has no snapshot for this scan."""
     if snap is None:
         return [None] * 5
     ts = dt.datetime.fromisoformat(snap["snapshot_ts"])
@@ -250,6 +251,9 @@ def best_number(snap: dict | None, home: str, away: str, tip: dt.datetime, side:
             key = (float(tot) if over else -float(tot), -px)
             if b not in cands or key < cands[b][0]:
                 cands[b] = (key, float(tot), px)
+    if cands:       # Amendment 6: a number far from the other books is a quote left behind by a move
+        med = float(np.median([c[1] for c in cands.values()]))
+        cands = {b: c for b, c in cands.items() if abs(c[1] - med) <= BEST_MAX_FROM_MEDIAN}
     if not cands:
         return [line, "view", price, 0, ts]
     b, (_, tot, px) = min(cands.items(), key=lambda kv: kv[1][0])

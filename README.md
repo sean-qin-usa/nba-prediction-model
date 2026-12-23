@@ -23,17 +23,17 @@ Timing matters twice here. Changing the price on a pick you've already made is d
 
 The backtest fits each season's weights using earlier seasons. I had already seen recent seasons when deciding which features to include. The [limitations](docs/LIMITATIONS.md) explain where the historical inputs also differ from what was available before tipoff.
 
-## Paper results through December 18, 2026
+## Paper results through December 22, 2026
 
 These are picks logged as games came up, with no money staked. The spread and totals records start November 16. The moneyline record starts October 21.
 
 | Market | Record | Net units | Average points better than close |
 | --- | ---: | ---: | ---: |
-| Day-before spread | 7–6 | +0.36 | +0.5 |
-| Total | 20–17 | +1.21 | −0.2 |
-| Moneyline | 255–112 | −2.78 | — |
+| Day-before spread | 7–7 | −0.64 | +0.5 |
+| Total | 20–18 | +0.21 | −0.1 |
+| Moneyline | 272–127 | −10.19 | — |
 
-The moneyline picks favor heavy favorites, and their 69.5% win rate is just under their 70.5% break-even rate. The [season log](docs/SEASON_2026_27.md#live-paper-views-from-november-16) separates these picks from historical replays. On December 11 the spread tracker switched to the season-by-season weights used above and kept the old weights for comparison.
+The moneyline picks favor heavy favorites, and their 68.2% win rate is just under their 70.4% break-even rate. The [season log](docs/SEASON_2026_27.md#live-paper-views-from-november-16) separates these picks from historical replays. On December 11 the spread tracker switched to the season-by-season weights used above and kept the old weights for comparison.
 
 ## Further reading
 
