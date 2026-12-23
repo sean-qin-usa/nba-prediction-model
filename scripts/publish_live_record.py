@@ -79,7 +79,7 @@ def rrow(name, w, n, units, clv): return f"| {name} | {w}\u2013{n - w} | {U(unit
 p = PUB / "README.md"; s = p.read_text(); a = s.index("## Paper results through"); b = s.index("## Further reading"); blk = s[a:b]
 ml_wr, ml_be = 100 * ml[1] / ml[0], 100 * ml[4]
 ml_sentence = (f"The moneyline picks favor heavy favorites, so even a {ml_wr:.1f}% win rate is close to their {ml_be:.1f}% break-even rate." if ml_wr >= ml_be
-               else f"The moneyline picks favor heavy favorites, and their {ml_wr:.1f}% win rate is just under their {ml_be:.1f}% break-even rate.")
+               else f"The moneyline picks favor heavy favorites, and their {ml_wr:.1f}% win rate is {'just under' if ml_be - ml_wr < 1 else 'below'} their {ml_be:.1f}% break-even rate.")
 for pat, rep in [(r"## Paper results through [^\n]*", f"## Paper results through {through}, {last.year}"),
                  (r"\| Day-before spread \|[^\n]*", rrow("Day-before spread", sw, sn, s_units, U(s_clv, 1))),
                  (r"\| Total \|[^\n]*", rrow("Total", tw, tn, t_units, U(t_clv, 1))),
