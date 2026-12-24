@@ -36,6 +36,12 @@ bet): each priced game also stores the weighted absence piece of the walk-forwar
 (abs_home, home points) and whether it pushes WITH or AGAINST that arm's disagreement with
 the line (abs_push = abs_home * sign(m_wf - line); "against" at -0.5 or below, "with" at
 +0.5 or above, "neutral" between). Scored separately in --report.
+
+TANK ARM (D311, prereg amendment 5, logged from 2026-12-23; a separate paper tally, changes no
+booked bet): each priced game also stores the tanking piece of the walk-forward margin
+(tank_home, home points; exactly 0 until a team has played 55 games). When it is 2 points or
+more the arm takes that piece's side at the best number in the same snapshot, flat 1 unit
+(T2); 1 to 2 points is logged at stake 0 (T1). Columns tank_home, tk_*.
 """
 from __future__ import annotations
 
@@ -80,14 +86,19 @@ COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "comme
         "taken_margin", "price_decimal", "stake_units", "eo_home", "eo_away", "report_ts",
         "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price",
         "abs_home", "abs_push", "abs_flag",
-        "arm", "dz_edge", "dz_bucket", "dz_side", "dz_book", "dz_taken", "dz_price"]
+        "arm", "dz_edge", "dz_bucket", "dz_side", "dz_book", "dz_taken", "dz_price",
+        "tank_home", "tk_bucket", "tk_side", "tk_book", "tk_taken", "tk_price"]
 WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
            ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"),
            ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"),
            ("arm", "VARCHAR"), ("dz_edge", "DOUBLE"), ("dz_bucket", "VARCHAR"), ("dz_side", "VARCHAR"),
-           ("dz_book", "VARCHAR"), ("dz_taken", "DOUBLE"), ("dz_price", "DOUBLE"))
+           ("dz_book", "VARCHAR"), ("dz_taken", "DOUBLE"), ("dz_price", "DOUBLE"),
+           ("tank_home", "DOUBLE"), ("tk_bucket", "VARCHAR"), ("tk_side", "VARCHAR"),
+           ("tk_book", "VARCHAR"), ("tk_taken", "DOUBLE"), ("tk_price", "DOUBLE"))
 BOOK_ARM = "wf"               # D305: which arm a row books; "design" restores the summed pieces
 ABS_AT = 0.5                  # points; frozen for 2026-27 (prereg amendment 2)
+TANK_AT = 2.0                 # points of the tanking piece; frozen for 2026-27 (prereg amendment 5)
+TANK_SHADOW_AT = 1.0
 WF_WEIGHTS = ROOT / "data" / "spread_piece_weights_wf.json"
 
 
@@ -107,6 +118,22 @@ def wf_margin(c: dict, w: dict) -> float:
 def abs_piece(c: dict, w: dict) -> float:
     """The absence piece of the walk-forward margin, in home points (weight times term)."""
     return float(w["weights"][4] * (c["late"] + c.get("absence", 0.0)))
+
+
+def tank_piece(c: dict, w: dict) -> float:
+    """The tanking piece of the walk-forward margin, in home points (weight times term)."""
+    return float(w["weights"][3] * c["tank"])
+
+
+def tank_choice(tank_home: float | None, books: dict) -> dict | None:
+    """The tank arm's bet (D311): the tanking piece's own side at the best number for it.
+    None when the piece is under the shadow threshold (always, before a team's 55th game)."""
+    if tank_home is None or abs(tank_home) < TANK_SHADOW_AT:
+        return None
+    side = "home" if tank_home > 0 else "away"
+    book, taken, price = best_number(side, books)
+    return dict(bucket="T2" if abs(tank_home) >= TANK_AT else "T1", side=side, book=book,
+                taken_margin=taken, price=price)
 
 
 def abs_mark(abs_home: float | None, gap: float | None) -> tuple:
@@ -176,17 +203,22 @@ def consensus_margin(books: dict) -> float:
     return -statistics.median(p for p, _, _ in books.values())
 
 
+def best_number(side: str, books: dict) -> tuple:
+    """(book, taken margin, price) of the best number on offer for `side`."""
+    if side == "home":      # most points for the home side, then the best price
+        book, (pt, hp, _ap) = max(books.items(), key=lambda kv: (kv[1][0], kv[1][1]))
+        return book, -pt, hp            # home must win by more than `taken`
+    # the away side gets -home_point; want home_point smallest
+    book, (pt, _hp, ap) = min(books.items(), key=lambda kv: (kv[1][0], -kv[1][2]))
+    return book, -pt, ap                # home must win by less than `taken`
+
+
 def choose(m_model: float, books: dict) -> dict:
     """Side, bucket and the best number for that side."""
     m_line = consensus_margin(books)
     edge = m_model - m_line
     side = "home" if edge > 0 else "away"
-    if side == "home":      # most points for the home side, then the best price
-        book, (pt, hp, _ap) = max(books.items(), key=lambda kv: (kv[1][0], kv[1][1]))
-        taken, price = -pt, hp          # home must win by more than `taken`
-    else:                   # the away side gets -home_point; want home_point smallest
-        book, (pt, _hp, ap) = min(books.items(), key=lambda kv: (kv[1][0], -kv[1][2]))
-        taken, price = -pt, ap          # home must win by less than `taken`
+    book, taken, price = best_number(side, books)
     a = abs(edge)
     bucket = "E5" if a >= BOOK_AT else "E3" if a >= SHADOW_AT else "E0"
     return dict(m_line=m_line, edge=edge, side=side, book=book, taken_margin=taken,
@@ -204,7 +236,8 @@ def settle_one(side: str, taken: float, price: float, stake: float, margin: int,
 
 
 def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set) -> dict:
-    """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf, abs_home)}.
+    """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf, abs_home,
+    tank_home)}.
     `games` = [(key, home_id, away_id)]; `played_prev` = teams that play the day before.
     Each game sees only reports stamped REPORT_LAG_MIN before ITS OWN quote, so the
     model never knows more than the price it is compared with."""
@@ -227,11 +260,11 @@ def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set
         try:
             pieces = model.margin_components(h, a, o.get(h), o.get(a), day,
                                              h in played_prev, a in played_prev)
-            m_wf, ab = wf_margin(pieces, wf), abs_piece(pieces, wf)
+            m_wf, ab, tk = wf_margin(pieces, wf), abs_piece(pieces, wf), tank_piece(pieces, wf)
         except Exception:  # noqa: BLE001 -- side arms only
-            m_wf = ab = None
+            m_wf = ab = tk = None
         out[(h, a)] = (float(m), sum(o.get(h, {}).values()), sum(o.get(a, {}).values()),
-                       av["report_ts"], m_wf, ab)
+                       av["report_ts"], m_wf, ab, tk)
     return out
 
 
@@ -242,7 +275,8 @@ def _teams():
 
 
 def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
-    m, eo_h, eo_a, rts, m_wf, ab = priced
+    m, eo_h, eo_a, rts, m_wf, ab, tk = priced
+    t = tank_choice(tk, books)
     w = choose(m_wf, books) if m_wf is not None else None
     push, flag = abs_mark(ab, w["edge"] if w else None)
     booked_wf = BOOK_ARM == "wf" and w is not None
@@ -254,7 +288,9 @@ def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
                 [w["bucket"], w["side"], w["book"], w["taken_margin"], w["price"]] if w
                 else [None] * 5) + [ab, push, flag] + (
                 ["wf", c["edge"], c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"]]
-                if booked_wf else ["design"] + [None] * 6)
+                if booked_wf else ["design"] + [None] * 6) + [tk] + (
+                [t["bucket"], t["side"], t["book"], t["taken_margin"], t["price"]] if t
+                else [None] * 5)
 
 
 def scan(dry: bool = False) -> int:
@@ -319,7 +355,9 @@ def scan(dry: bool = False) -> int:
                   + (f" | summed pieces {r_[9]:+.1f} -> {r_[33]} {r_[34]}" if r_[31] == "wf" else
                      "" if r_[22] is None else f" | wf {r_[22]:+.1f} -> {r_[23]} {r_[24]}")
                   + ("" if rows[-1][30] is None else
-                     f" | absences {rows[-1][29]:+.2f} {rows[-1][30]}"))
+                     f" | absences {rows[-1][29]:+.2f} {rows[-1][30]}")
+                  + ("" if r_[39] is None else
+                     f" | tank {r_[38]:+.2f} -> {r_[39]} {r_[40]} {r_[42]:+.1f} @{r_[43]:.2f}"))
     con.close()
     if dry:
         print(f"[EARLY] DRY RUN: {len(rows)} games priced, "
@@ -332,7 +370,9 @@ def scan(dry: bool = False) -> int:
     w.executemany("INSERT OR IGNORE INTO early_paper (" + ",".join(COLS) + ") VALUES ("
                   + ",".join("?" * len(COLS)) + ")", rows)
     w.close()
-    print(f"[EARLY] logged {len(rows)} games, {sum(r[17] > 0 for r in rows)} booked")
+    print(f"[EARLY] logged {len(rows)} games, {sum(r[17] > 0 for r in rows)} booked"
+          + (f", {sum(r[39] == 'T2' for r in rows)} in the tank arm"
+             if any(r[39] for r in rows) else ""))
     return len(rows)
 
 
@@ -394,7 +434,7 @@ def settle() -> int:
     if voids:
         w = be._write_retry()
         w.executemany("""UPDATE early_paper SET bucket='VOID', stake_units=0, pnl_units=0,
-            wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, settled_ts=?,
+            wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, tk_bucket=NULL, settled_ts=?,
             detail = detail || ' | void: not a regular-season game'
             WHERE game_date=? AND home=? AND away=?""", voids)
         w.close()
@@ -433,6 +473,13 @@ def report() -> None:
             FROM early_paper WHERE abs_home IS NOT NULL AND m_wf IS NOT NULL""").fetchall()
     except Exception:  # noqa: BLE001 -- columns not added yet
         mark = []
+    try:
+        tank = con.execute("""SELECT tk_bucket, tk_side, tk_taken, tk_price, margin_actual, m_close,
+            bucket, side, tank_home FROM early_paper WHERE tk_bucket IS NOT NULL""").fetchall()
+        tank_n = con.execute("""SELECT count(*), count(*) FILTER (WHERE tank_home <> 0)
+            FROM early_paper WHERE tank_home IS NOT NULL AND bucket <> 'VOID'""").fetchone()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        tank, tank_n = [], (0, 0)
     con.close()
     print("EARLY VIEW (D265). PAPER. Primary read: line captured vs the close, in points.")
     print("Cover rate needs several seasons; do not judge the rule on it this year.")
@@ -454,6 +501,27 @@ def report() -> None:
               f"{(sum(cl) / len(cl) if cl else float('nan')):+.2f} pts (n={len(cl)})")
     _report_wf(arm)
     _report_abs(mark)
+    _report_tank(tank, tank_n)
+
+
+def _report_tank(tank: list, tank_n: tuple) -> None:
+    """TANK ARM (D311, amendment 5). Its own paper tally at flat 1 unit; the booked E5 arm
+    above is not changed by it. Declared read: line captured against the close."""
+    if not tank_n or not tank_n[0]:
+        return
+    print(f"TANK ARM (D311, logged since 2026-12-23; its own tally, not in the booked arm): "
+          f"{tank_n[0]} games logged, tanking piece non-zero in {tank_n[1]} "
+          f"(it is 0 until a team's 55th game)")
+    for b, lab in (("T2", "2+ points, 1 unit"), ("T1", "1 to 2 points, stake 0")):
+        g = [r for r in tank if r[0] == b]
+        d = [settle_one(r[1], r[2], r[3], 1.0, r[4], r[5]) for r in g if r[4] is not None]
+        cl = [x["clv_pts"] for x in d if x["clv_pts"] is not None]
+        same = sum(r[6] == "E5" and r[7] == r[1] for r in g)
+        opp = sum(r[6] == "E5" and r[7] != r[1] for r in g)
+        print(f"  {lab:24} bets {len(g):3}  settled {sum(x['outcome'] == 1 for x in d)}-"
+              f"{sum(x['outcome'] == 0 for x in d)}  {sum(x['pnl'] for x in d):+.2f}u  line captured "
+              f"{(sum(cl) / len(cl) if cl else float('nan')):+.2f} pts (n={len(cl)})  "
+              f"also a booked E5 bet: {same} same side, {opp} opposite")
 
 
 def _report_abs(mark: list) -> None:
@@ -551,6 +619,11 @@ def replay(ds: str, db: str, out_dir: str) -> None:
                 r = {**r, "m_wf": priced[(h, a)][4], **{f"wf_{k}": v for k, v in {**cw, **rw}.items()}}
                 push, flag = abs_mark(priced[(h, a)][5], cw["edge"])
                 r = {**r, "abs_home": priced[(h, a)][5], "abs_push": push, "abs_flag": flag}
+                tc = tank_choice(priced[(h, a)][6], books)
+                r = {**r, "tank_home": priced[(h, a)][6]}
+                if tc:
+                    rt = settle_one(tc["side"], tc["taken_margin"], tc["price"], 1.0, res[(h, a)], m_close)
+                    r = {**r, **{f"tk_{k}": v for k, v in {**tc, **rt}.items()}}
             rows.append(dict(game_date=ds, home=id2ab[h], away=id2ab[a], quote_ts=str(snap),
                              lead_hours=(tip - snap).total_seconds() / 3600, n_books=len(books),
                              m_model=priced[(h, a)][0], m_close=m_close, m_morning=m_morning,
