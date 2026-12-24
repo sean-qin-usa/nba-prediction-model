@@ -42,12 +42,26 @@ booked bet): each priced game also stores the tanking piece of the walk-forward 
 (tank_home, home points; exactly 0 until a team has played 55 games). When it is 2 points or
 more the arm takes that piece's side at the best number in the same snapshot, flat 1 unit
 (T2); 1 to 2 points is logged at stake 0 (T1). Columns tank_home, tk_*.
+
+FAVOURITE ARM (D314, prereg amendment 6, logged from 2026-12-24; a separate paper tally, changes
+no booked bet): when the walk-forward arm's side is a favourite laying 3 or more points at the
+consensus line and its gap is 2 to 5 points, the arm takes that side at the walk-forward arm's own
+best number (wf_side, wf_taken, wf_price), flat 1 unit (fv_bucket 'F2'). Every priced game also
+stores gs_edge, the gap after the model is rescaled to the line's scale (logged only).
+
+UNDERDOG MONEYLINE ARM (D314, prereg amendment 7, logged from 2026-12-24; a separate paper tally,
+changes no booked bet): when the walk-forward arm's side is an underdog getting 3 or more points
+and its gap is 3 points or more, the arm takes that side to win outright at the best moneyline
+among the major sportsbooks in the free multi-book log (data/raw/an_lines, newest poll at most 15
+minutes old), flat 1 unit (ml_bucket 'M3'); a gap of 2 to 3 is logged at stake 0 ('M2').
+Columns ml_bucket, ml_book, ml_price, ml_med, ml_n, and ml_close_p (filled at settlement).
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import json
+import re
 import statistics
 import sys
 import warnings
@@ -87,19 +101,42 @@ COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "comme
         "detail", "m_wf", "wf_bucket", "wf_side", "wf_book", "wf_taken", "wf_price",
         "abs_home", "abs_push", "abs_flag",
         "arm", "dz_edge", "dz_bucket", "dz_side", "dz_book", "dz_taken", "dz_price",
-        "tank_home", "tk_bucket", "tk_side", "tk_book", "tk_taken", "tk_price"]
+        "tank_home", "tk_bucket", "tk_side", "tk_book", "tk_taken", "tk_price",
+        "gs_edge", "fv_bucket", "ml_bucket", "ml_book", "ml_price", "ml_med", "ml_n"]
 WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
            ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"),
            ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"),
            ("arm", "VARCHAR"), ("dz_edge", "DOUBLE"), ("dz_bucket", "VARCHAR"), ("dz_side", "VARCHAR"),
            ("dz_book", "VARCHAR"), ("dz_taken", "DOUBLE"), ("dz_price", "DOUBLE"),
            ("tank_home", "DOUBLE"), ("tk_bucket", "VARCHAR"), ("tk_side", "VARCHAR"),
-           ("tk_book", "VARCHAR"), ("tk_taken", "DOUBLE"), ("tk_price", "DOUBLE"))
+           ("tk_book", "VARCHAR"), ("tk_taken", "DOUBLE"), ("tk_price", "DOUBLE"),
+           ("gs_edge", "DOUBLE"), ("fv_bucket", "VARCHAR"), ("ml_bucket", "VARCHAR"),
+           ("ml_book", "VARCHAR"), ("ml_price", "DOUBLE"), ("ml_med", "DOUBLE"), ("ml_n", "INTEGER"),
+           ("ml_close_p", "DOUBLE"))        # every column added after the first schema, in order
 BOOK_ARM = "wf"               # D305: which arm a row books; "design" restores the summed pieces
 ABS_AT = 0.5                  # points; frozen for 2026-27 (prereg amendment 2)
 TANK_AT = 2.0                 # points of the tanking piece; frozen for 2026-27 (prereg amendment 5)
 TANK_SHADOW_AT = 1.0
 WF_WEIGHTS = ROOT / "data" / "spread_piece_weights_wf.json"
+# FAVOURITE ARM and rescaled gap (D314, prereg amendment 6); frozen for 2026-27
+FAV_LAY = 3.0                 # points the arm's side must be laying at the consensus line
+FAV_AT = 2.0                  # gap from here up to BOOK_AT (5+ is already the booked rule)
+GS_KAPPA, GS_A = 0.857, 0.31  # model margin = GS_A + GS_KAPPA x opener on 2012-26 (16,842 games)
+# UNDERDOG MONEYLINE ARM (D314, prereg amendment 7); frozen for 2026-27
+ML_GET = 3.0                  # points the arm's side must be getting at the consensus line
+ML_AT = 3.0                   # gap for a 1-unit bet
+ML_SHADOW_AT = 2.0            # gap 2 to 3: logged at stake 0
+ML_MIN_BOOKS = 3
+ML_MAX_FROM_MEDIAN = 0.06     # of implied probability; further from the books' median is a stale quote
+AN_LINES = ROOT / "data" / "raw" / "an_lines"      # scripts/poll_an_lines.py, every 10 minutes
+AN_MAX_AGE_MIN = 15
+AN_BOOKS = {68: "DraftKings", 69: "FanDuel", 75: "BetMGM", 123: "Caesars", 79: "bet365",
+            2988: "Fanatics", 2724: "HardRock", 4620: "theScore", 71: "BetRivers"}
+AN_FAMILY = {1929: 71, 873: 71, 1238: 71}          # Parx, Play Gun Lake, LeoVegas: BetRivers' supplier
+AN_ABBREV = {"GS": "GSW", "NO": "NOP", "NY": "NYK", "SA": "SAS", "UTAH": "UTA", "WSH": "WAS",
+             "PHO": "PHX"}
+_AN_TS = re.compile(rb'\{"snapshot_ts":"([^"]+)"')
+_AN_CACHE: dict = {}
 
 
 def wf_weights() -> dict | None:
@@ -134,6 +171,121 @@ def tank_choice(tank_home: float | None, books: dict) -> dict | None:
     book, taken, price = best_number(side, books)
     return dict(bucket="T2" if abs(tank_home) >= TANK_AT else "T1", side=side, book=book,
                 taken_margin=taken, price=price)
+
+
+def rescaled_gap(m_wf: float | None, m_line: float | None) -> float | None:
+    """The walk-forward margin put on the line's scale, minus the line (logged only)."""
+    if m_wf is None or m_line is None:
+        return None
+    return (m_wf - GS_A) / GS_KAPPA - m_line
+
+
+def fav_choice(w: dict | None) -> str | None:
+    """'F2' when the walk-forward arm's side lays FAV_LAY or more and its gap is FAV_AT up to BOOK_AT."""
+    if w is None:
+        return None
+    laying = w["m_line"] if w["side"] == "home" else -w["m_line"]
+    return "F2" if laying >= FAV_LAY and FAV_AT <= abs(w["edge"]) < BOOK_AT else None
+
+
+def _an_polls(day: str) -> list:
+    """[(snapshot time, raw line)] of one day's multi-book log, oldest first."""
+    if day not in _AN_CACHE:
+        out, path = [], AN_LINES / f"{day}.jsonl"
+        if path.exists():
+            for raw in path.read_bytes().split(b"\n"):
+                m = _AN_TS.match(raw[:90])
+                if m:
+                    try:
+                        out.append((dt.datetime.fromisoformat(m.group(1).decode()), raw))
+                    except ValueError:
+                        pass
+        _AN_CACHE[day] = out
+    return _AN_CACHE[day]
+
+
+def an_poll(at: dt.datetime, max_age_min: float = AN_MAX_AGE_MIN) -> dict | None:
+    """The newest poll of the multi-book log at or before `at`, if it is at most `max_age_min`
+    old. Never raises: with no usable poll the moneyline arm logs nothing for the game."""
+    try:
+        day = at.astimezone(ET).date()
+        for d in (day, day - dt.timedelta(days=1)):
+            for ts, raw in reversed(_an_polls(str(d))):
+                if ts <= at:
+                    return json.loads(raw) if (at - ts).total_seconds() <= max_age_min * 60 else None
+    except Exception as ex:  # noqa: BLE001 -- side arm only
+        print(f"[EARLY] multi-book log unreadable: {str(ex)[:100]}")
+    return None
+
+
+def _dec(american) -> float | None:
+    try:
+        a = float(american)
+    except (TypeError, ValueError):
+        return None
+    return None if a == 0 else 1 + a / 100.0 if a > 0 else 1 + 100.0 / abs(a)
+
+
+def ml_quotes(poll: dict | None, home: str, away: str, tip: dt.datetime) -> dict:
+    """{book: (home decimal, away decimal)} for the major books' moneylines on this game."""
+    out: dict = {}
+    for g in (poll or {}).get("games", []):
+        try:
+            same = (AN_ABBREV.get(g["home"], g["home"]) == home
+                    and AN_ABBREV.get(g["away"], g["away"]) == away
+                    and abs((dt.datetime.fromisoformat(g["tip"]) - tip).total_seconds()) < 6 * 3600)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not same:
+            continue
+        for bid, v in (g.get("books") or {}).items():
+            try:
+                b = AN_FAMILY.get(int(bid), int(bid))
+            except ValueError:
+                continue
+            h, a = _dec(v.get("ml_h")), _dec(v.get("ml_a"))
+            if b not in AN_BOOKS or AN_BOOKS[b] in out or h is None or a is None:
+                continue
+            if 1.0 < 1 / h + 1 / a < 1.10:           # a two-sided market with a book's margin
+                out[AN_BOOKS[b]] = (h, a)
+    return out
+
+
+def ml_pick(quotes: dict, side: str) -> dict | None:
+    """Best and median moneyline for `side` among the books within ML_MAX_FROM_MEDIAN of their
+    median implied probability; `fair` is the median probability with each book's margin removed."""
+    i = 0 if side == "home" else 1
+    if len(quotes) < ML_MIN_BOOKS:
+        return None
+    mid = statistics.median(1 / q[i] for q in quotes.values())
+    ok = {b: q for b, q in quotes.items() if abs(1 / q[i] - mid) <= ML_MAX_FROM_MEDIAN}
+    if len(ok) < ML_MIN_BOOKS:
+        return None
+    book = max(ok, key=lambda b: ok[b][i])
+    return dict(book=book, price=ok[book][i], med=statistics.median(q[i] for q in ok.values()),
+                n=len(ok), fair=statistics.median((1 / q[i]) / (1 / q[0] + 1 / q[1]) for q in ok.values()))
+
+
+def ml_choice(w: dict | None, quotes: dict) -> dict | None:
+    """The underdog moneyline arm's bet (D314): the walk-forward arm's side to win outright, when
+    that side is getting ML_GET or more points and the gap is ML_SHADOW_AT or more."""
+    if w is None:
+        return None
+    getting = -w["m_line"] if w["side"] == "home" else w["m_line"]
+    if getting < ML_GET or abs(w["edge"]) < ML_SHADOW_AT:
+        return None
+    p = ml_pick(quotes, w["side"])
+    if p is None or p["fair"] >= 0.5:               # the log does not show this side as an underdog
+        return None
+    return dict(bucket="M3" if abs(w["edge"]) >= ML_AT else "M2", **p)
+
+
+def ml_settle(side: str, price: float, margin: int, close_p: float | None = None) -> dict:
+    """A 1-unit moneyline: won when the side wins outright. `value` is the bet's expected return
+    at the closing no-margin probability (the low-noise read)."""
+    won = int(margin > 0) if side == "home" else int(margin < 0)
+    return dict(outcome=won, pnl=(price - 1) if won else -1.0,
+                value=None if close_p is None else close_p * price - 1)
 
 
 def abs_mark(abs_home: float | None, gap: float | None) -> tuple:
@@ -274,10 +426,14 @@ def _teams():
     return ({x["full_name"]: x["id"] for x in t}, {x["id"]: x["abbreviation"] for x in t})
 
 
-def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
+def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab, poll=None) -> list:
     m, eo_h, eo_a, rts, m_wf, ab, tk = priced
     t = tank_choice(tk, books)
     w = choose(m_wf, books) if m_wf is not None else None
+    try:
+        ml = ml_choice(w, ml_quotes(poll, home_ab, away_ab, tip))
+    except Exception:  # noqa: BLE001 -- side arm only
+        ml = None
     push, flag = abs_mark(ab, w["edge"] if w else None)
     booked_wf = BOOK_ARM == "wf" and w is not None
     b = w if booked_wf else c                    # the arm this row books (D305)
@@ -290,7 +446,8 @@ def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab) -> list:
                 ["wf", c["edge"], c["bucket"], c["side"], c["book"], c["taken_margin"], c["price"]]
                 if booked_wf else ["design"] + [None] * 6) + [tk] + (
                 [t["bucket"], t["side"], t["book"], t["taken_margin"], t["price"]] if t
-                else [None] * 5)
+                else [None] * 5) + [rescaled_gap(m_wf, w["m_line"]) if w else None, fav_choice(w)] + (
+                [ml["bucket"], ml["book"], ml["price"], ml["med"], ml["n"]] if ml else [None] * 5)
 
 
 def scan(dry: bool = False) -> int:
@@ -324,6 +481,7 @@ def scan(dry: bool = False) -> int:
         print(f"[EARLY] nothing newly in window ({len(have)} games on record)")
         return 0
     rows = []
+    poll = an_poll(now)          # moneylines for the underdog arm; None when the log has no fresh poll
     from nbapred.engine.slate import non_regular_on
     for gd in sorted({t[0] for t in todo}):
         # Regular season only, as in the backtest and the moneyline engine (D178, D306).
@@ -345,7 +503,7 @@ def scan(dry: bool = False) -> int:
                              {(h, a): snap for _, h, a, _t, snap, *_ in batch}, played_prev)
         for _gd, h, a, tip, snap, ev, books in batch:
             c = choose(priced[(h, a)][0], books)
-            rows.append(_row(now, snap, ev, tip, books, c, priced[(h, a)], id2ab[h], id2ab[a]))
+            rows.append(_row(now, snap, ev, tip, books, c, priced[(h, a)], id2ab[h], id2ab[a], poll))
             r_ = rows[-1]
             print(f"  [EARLY] {id2ab[a]}@{id2ab[h]} {gd} {r_[31]} arm: model "
                   f"{(r_[22] if r_[31] == 'wf' else r_[9]):+.1f} line "
@@ -357,7 +515,11 @@ def scan(dry: bool = False) -> int:
                   + ("" if rows[-1][30] is None else
                      f" | absences {rows[-1][29]:+.2f} {rows[-1][30]}")
                   + ("" if r_[39] is None else
-                     f" | tank {r_[38]:+.2f} -> {r_[39]} {r_[40]} {r_[42]:+.1f} @{r_[43]:.2f}"))
+                     f" | tank {r_[38]:+.2f} -> {r_[39]} {r_[40]} {r_[42]:+.1f} @{r_[43]:.2f}")
+                  + ("" if r_[45] is None else f" | favourite arm {r_[45]} {r_[24]} {r_[26]:+.1f}")
+                  + ("" if r_[46] is None else
+                     f" | underdog moneyline {r_[46]} {r_[24]} @{r_[48]:.2f} {r_[47]} "
+                     f"(median {r_[49]:.2f}, k={r_[50]})"))
     con.close()
     if dry:
         print(f"[EARLY] DRY RUN: {len(rows)} games priced, "
@@ -365,15 +527,37 @@ def scan(dry: bool = False) -> int:
         return len(rows)
     w = be._write_retry()
     w.execute(SCHEMA)
-    for col, typ in WF_COLS:
-        w.execute(f"ALTER TABLE early_paper ADD COLUMN IF NOT EXISTS {col} {typ}")
+    _ensure_cols(w)
     w.executemany("INSERT OR IGNORE INTO early_paper (" + ",".join(COLS) + ") VALUES ("
                   + ",".join("?" * len(COLS)) + ")", rows)
     w.close()
     print(f"[EARLY] logged {len(rows)} games, {sum(r[17] > 0 for r in rows)} booked"
           + (f", {sum(r[39] == 'T2' for r in rows)} in the tank arm"
-             if any(r[39] for r in rows) else ""))
+             if any(r[39] for r in rows) else "")
+          + f", {sum(r[45] == 'F2' for r in rows)} in the favourite arm, "
+            f"{sum(r[46] == 'M3' for r in rows)} in the underdog moneyline arm"
+          + ("" if poll is not None else " (no fresh multi-book poll: no moneylines)"))
     return len(rows)
+
+
+def _ensure_cols(w) -> None:
+    for col, typ in WF_COLS:
+        w.execute(f"ALTER TABLE early_paper ADD COLUMN IF NOT EXISTS {col} {typ}")
+
+
+def ml_close_prob(home: str, away: str, tip: dt.datetime, side: str) -> float | None:
+    """No-margin probability of `side` at the major books in the last poll that still lists the
+    game (the log drops a game at its scheduled tip), at most an hour before tip. None when the
+    log has none."""
+    try:
+        for back in range(0, 60, 10):
+            at = tip - dt.timedelta(minutes=back, seconds=1)
+            p = ml_pick(ml_quotes(an_poll(at), home, away, tip), side)
+            if p is not None:
+                return float(p["fair"])
+    except Exception:  # noqa: BLE001 -- side arm only
+        pass
+    return None
 
 
 def settle() -> int:
@@ -433,14 +617,36 @@ def settle() -> int:
         w.close()
     if voids:
         w = be._write_retry()
+        _ensure_cols(w)
         w.executemany("""UPDATE early_paper SET bucket='VOID', stake_units=0, pnl_units=0,
-            wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, tk_bucket=NULL, settled_ts=?,
+            wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, tk_bucket=NULL, fv_bucket=NULL,
+            ml_bucket=NULL, settled_ts=?,
             detail = detail || ' | void: not a regular-season game'
             WHERE game_date=? AND home=? AND away=?""", voids)
         w.close()
         print(f"[EARLY] voided {len(voids)} (not regular-season games)")
     print(f"[EARLY] settled {len(ups)}/{len(open_rows)}")
+    _settle_ml_close(be, today)
     return len(ups)
+
+
+def _settle_ml_close(be, today) -> None:
+    """Underdog moneyline arm: store the closing no-margin probability of each bet's side."""
+    con = be._connect(read_only=True)
+    try:
+        todo = con.execute("""SELECT game_date, home, away, wf_side, commence_ts FROM early_paper
+            WHERE ml_bucket IS NOT NULL AND ml_close_p IS NULL AND game_date < ?
+              AND game_date >= ?""", [today, today - dt.timedelta(days=3)]).fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        todo = []
+    con.close()
+    ups = [[p, gd, home, away] for gd, home, away, side, tip in todo
+           if (p := ml_close_prob(home, away, tip, side)) is not None]
+    if ups:
+        w = be._write_retry()
+        w.executemany("UPDATE early_paper SET ml_close_p=? WHERE game_date=? AND home=? AND away=?", ups)
+        w.close()
+        print(f"[EARLY] closing moneyline probability stored for {len(ups)}/{len(todo)}")
 
 
 def report() -> None:
@@ -480,6 +686,15 @@ def report() -> None:
             FROM early_paper WHERE tank_home IS NOT NULL AND bucket <> 'VOID'""").fetchone()
     except Exception:  # noqa: BLE001 -- columns not added yet
         tank, tank_n = [], (0, 0)
+    try:
+        fav = con.execute("""SELECT fv_bucket, wf_side, wf_taken, wf_price, margin_actual, m_close,
+            gs_edge, wf_bucket, m_wf, m_line FROM early_paper
+            WHERE gs_edge IS NOT NULL AND bucket <> 'VOID'""").fetchall()
+        mlr = con.execute("""SELECT ml_bucket, wf_side, ml_price, ml_med, margin_actual, ml_close_p,
+            wf_bucket, wf_taken, wf_price, m_close FROM early_paper
+            WHERE ml_bucket IS NOT NULL AND bucket <> 'VOID'""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        fav, mlr = [], []
     con.close()
     print("EARLY VIEW (D265). PAPER. Primary read: line captured vs the close, in points.")
     print("Cover rate needs several seasons; do not judge the rule on it this year.")
@@ -502,6 +717,53 @@ def report() -> None:
     _report_wf(arm)
     _report_abs(mark)
     _report_tank(tank, tank_n)
+    _report_fav(fav)
+    _report_ml(mlr)
+
+
+def _report_fav(fav: list) -> None:
+    """FAVOURITE ARM (D314, amendment 6). Its own paper tally at flat 1 unit; the booked E5 arm
+    is not changed by it. Declared read: line captured against the close."""
+    if not fav:
+        return
+    g = [r for r in fav if r[0] == "F2"]
+    d = [settle_one(r[1], r[2], r[3], 1.0, r[4], r[5]) for r in g if r[4] is not None]
+    cl = [x["clv_pts"] for x in d if x["clv_pts"] is not None]
+    print(f"FAVOURITE ARM (D314, logged since 2026-12-24; its own tally, not in the booked arm): "
+          f"{len(fav)} games logged")
+    print(f"  favourite laying 3+, gap 2 to 5, 1 unit   bets {len(g):3}  settled "
+          f"{sum(x['outcome'] == 1 for x in d)}-{sum(x['outcome'] == 0 for x in d)}  "
+          f"{sum(x['pnl'] for x in d):+.2f}u  line captured "
+          f"{(sum(cl) / len(cl) if cl else float('nan')):+.2f} pts (n={len(cl)})")
+    # rescaled gap at 5+, logged only; graded at the walk-forward arm's number when the side is the same
+    rs = [r for r in fav if abs(r[6]) >= BOOK_AT]
+    same = [r for r in rs if (r[6] > 0) == (r[1] == "home")]
+    d = [settle_one(r[1], r[2], r[3], 1.0, r[4], r[5]) for r in same if r[4] is not None]
+    cl = [x["clv_pts"] for x in d if x["clv_pts"] is not None]
+    print(f"  rescaled gap 5+ (logged only)             games {len(rs):3}  settled "
+          f"{sum(x['outcome'] == 1 for x in d)}-{sum(x['outcome'] == 0 for x in d)}  line captured "
+          f"{(sum(cl) / len(cl) if cl else float('nan')):+.2f} pts (n={len(cl)})  "
+          f"also a walk-forward E5: {sum(r[7] == 'E5' for r in rs)}")
+
+
+def _report_ml(mlr: list) -> None:
+    """UNDERDOG MONEYLINE ARM (D314, amendment 7). Its own paper tally at flat 1 unit. Declared
+    read: the bets' value at the closing no-margin probability; win-loss needs seasons."""
+    if not mlr:
+        return
+    print("UNDERDOG MONEYLINE ARM (D314, logged since 2026-12-24; its own tally, not in the booked arm):")
+    for b, lab in (("M3", "gap 3+, 1 unit"), ("M2", "gap 2 to 3, stake 0")):
+        g = [r for r in mlr if r[0] == b]
+        d = [ml_settle(r[1], r[2], r[4], r[5]) for r in g if r[4] is not None]
+        dm = [ml_settle(r[1], r[3], r[4]) for r in g if r[4] is not None]
+        sp = [settle_one(r[1], r[7], r[8], 1.0, r[4], r[9]) for r in g if r[4] is not None]
+        val = [x["value"] for x in d if x["value"] is not None]
+        print(f"  {lab:20} bets {len(g):3}  settled {sum(x['outcome'] for x in d)}-"
+              f"{sum(1 - x['outcome'] for x in d)}  {sum(x['pnl'] for x in d):+.2f}u at the best book "
+              f"({sum(x['pnl'] for x in dm):+.2f}u at the median)  value at the close "
+              f"{(100 * sum(val) / len(val) if val else float('nan')):+.1f}% a unit (n={len(val)})  "
+              f"same bets on the spread {sum(x['pnl'] for x in sp):+.2f}u  "
+              f"also a booked-rule 5+: {sum(r[6] == 'E5' for r in g)}")
 
 
 def _report_tank(tank: list, tank_n: tuple) -> None:
@@ -624,6 +886,12 @@ def replay(ds: str, db: str, out_dir: str) -> None:
                 if tc:
                     rt = settle_one(tc["side"], tc["taken_margin"], tc["price"], 1.0, res[(h, a)], m_close)
                     r = {**r, **{f"tk_{k}": v for k, v in {**tc, **rt}.items()}}
+                r = {**r, "gs_edge": rescaled_gap(priced[(h, a)][4], cw["m_line"]), "fv_bucket": fav_choice(cw)}
+                mc = ml_choice(cw, ml_quotes(an_poll(snap), id2ab[h], id2ab[a], tip))
+                if mc:
+                    rm = ml_settle(cw["side"], mc["price"], res[(h, a)],
+                                   ml_close_prob(id2ab[h], id2ab[a], tip, cw["side"]))
+                    r = {**r, **{f"ml_{k}": v for k, v in {**mc, **rm}.items()}}
             rows.append(dict(game_date=ds, home=id2ab[h], away=id2ab[a], quote_ts=str(snap),
                              lead_hours=(tip - snap).total_seconds() / 3600, n_books=len(books),
                              m_model=priced[(h, a)][0], m_close=m_close, m_morning=m_morning,
