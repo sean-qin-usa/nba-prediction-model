@@ -62,6 +62,16 @@ values learned from earlier closing lines, tonight's expected line-up) and wheth
 the walk-forward arm's side: an_push is the anchored gap from the consensus line signed toward
 that side; 'agrees' at 4.14 points or more, 'half' at 2.07 or more, 'not' below. Columns an_m,
 an_bav, an_mem, an_push, an_flag. Scored separately in --report on the booked bets.
+
+LEARNED ARM (D319, prereg amendment 9, logged from 2027-01-01, never booked, changes no bet): each
+priced game also stores a learned piece (scripts/learned_piece.py: ridge plus boosted trees on
+market-blind team and roster columns, taught by EARLIER seasons' closing lines, lp_dist, or by
+earlier seasons' results, lp_res) and the line-up stack's margin without it (lp_base), with lp_dist
+(lp_m) and with lp_res (lp_m_res). The arm takes lp_m's side at the best number in the same
+snapshot: 'L5' at a gap of 4.55 points or more (the backtest's volume of the 5+ rule), 'L3' at
+2.73 or more, 'L0' below; always stake 0. Columns lp_dist, lp_res, lp_base, lp_m, lp_m_res,
+lp_bucket, lp_side, lp_book, lp_taken, lp_price. lp_m is not market-blind (closing lines of earlier
+seasons taught it); lp_m_res is.
 """
 from __future__ import annotations
 
@@ -110,7 +120,9 @@ COLS = ["booked_ts", "quote_ts", "game_date", "home", "away", "event_id", "comme
         "arm", "dz_edge", "dz_bucket", "dz_side", "dz_book", "dz_taken", "dz_price",
         "tank_home", "tk_bucket", "tk_side", "tk_book", "tk_taken", "tk_price",
         "gs_edge", "fv_bucket", "ml_bucket", "ml_book", "ml_price", "ml_med", "ml_n",
-        "an_m", "an_bav", "an_mem", "an_push", "an_flag"]
+        "an_m", "an_bav", "an_mem", "an_push", "an_flag",
+        "lp_dist", "lp_res", "lp_base", "lp_m", "lp_m_res", "lp_bucket", "lp_side", "lp_book",
+        "lp_taken", "lp_price"]
 WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
            ("wf_book", "VARCHAR"), ("wf_taken", "DOUBLE"), ("wf_price", "DOUBLE"),
            ("abs_home", "DOUBLE"), ("abs_push", "DOUBLE"), ("abs_flag", "VARCHAR"),
@@ -121,7 +133,10 @@ WF_COLS = (("m_wf", "DOUBLE"), ("wf_bucket", "VARCHAR"), ("wf_side", "VARCHAR"),
            ("gs_edge", "DOUBLE"), ("fv_bucket", "VARCHAR"), ("ml_bucket", "VARCHAR"),
            ("ml_book", "VARCHAR"), ("ml_price", "DOUBLE"), ("ml_med", "DOUBLE"), ("ml_n", "INTEGER"),
            ("ml_close_p", "DOUBLE"), ("an_m", "DOUBLE"), ("an_bav", "DOUBLE"), ("an_mem", "DOUBLE"),
-           ("an_push", "DOUBLE"), ("an_flag", "VARCHAR"))   # every column added after the first schema, in order
+           ("an_push", "DOUBLE"), ("an_flag", "VARCHAR"), ("lp_dist", "DOUBLE"), ("lp_res", "DOUBLE"),
+           ("lp_base", "DOUBLE"), ("lp_m", "DOUBLE"), ("lp_m_res", "DOUBLE"), ("lp_bucket", "VARCHAR"),
+           ("lp_side", "VARCHAR"), ("lp_book", "VARCHAR"), ("lp_taken", "DOUBLE"),
+           ("lp_price", "DOUBLE"))   # every column added after the first schema, in order
 BOOK_ARM = "wf"               # D305: which arm a row books; "design" restores the summed pieces
 ABS_AT = 0.5                  # points; frozen for 2026-27 (prereg amendment 2)
 TANK_AT = 2.0                 # points of the tanking piece; frozen for 2026-27 (prereg amendment 5)
@@ -137,6 +152,9 @@ ML_AT = 3.0                   # gap for a 1-unit bet
 ML_SHADOW_AT = 2.0            # gap 2 to 3: logged at stake 0
 ML_MIN_BOOKS = 3
 ML_MAX_FROM_MEDIAN = 0.06     # of implied probability; further from the books' median is a stale quote
+# LEARNED ARM (D319, prereg amendment 9); frozen for 2026-27
+LP_AT = 4.55                  # gap of the learned stack with the 5+ rule's volume on 2013-26 (1,062 of 15,605)
+LP_SHADOW_AT = 2.73           # three fifths of it, as 3 is of 5
 AN_LINES = ROOT / "data" / "raw" / "an_lines"      # scripts/poll_an_lines.py, every 10 minutes
 AN_MAX_AGE_MIN = 15
 AN_BOOKS = {68: "DraftKings", 69: "FanDuel", 75: "BetMGM", 123: "Caesars", 79: "bet365",
@@ -309,6 +327,17 @@ def an_mark(an: dict | None, w: dict | None) -> tuple:
         return None, None
 
 
+def lp_choice(lr: dict | None, books: dict) -> dict | None:
+    """The learned arm's pick (D319): side of the learned stack's margin against the consensus
+    line, at the best number for that side. Logged at stake 0 whatever the gap."""
+    if lr is None or lr.get("m") is None or lr["m"] != lr["m"] or abs(lr["m"]) == float("inf"):
+        return None                       # no margin, or not a number: no pick, no columns
+    c = choose(lr["m"], books)
+    a = abs(c["edge"])
+    return dict(bucket="L5" if a >= LP_AT else "L3" if a >= LP_SHADOW_AT else "L0", side=c["side"],
+                book=c["book"], taken_margin=c["taken_margin"], price=c["price"], edge=c["edge"])
+
+
 def abs_mark(abs_home: float | None, gap: float | None) -> tuple:
     """(push, flag): the absence piece signed by the direction of `gap` (model - line)."""
     if abs_home is None or gap is None or gap == 0:
@@ -410,7 +439,8 @@ def settle_one(side: str, taken: float, price: float, stake: float, margin: int,
 
 def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set) -> dict:
     """{(home_id, away_id): (model margin, expected outs home, away, report_ts, m_wf, abs_home,
-    tank_home, anchored)}; `anchored` is the market-anchored model's dict or None (D317).
+    tank_home, anchored, learned)}; `anchored` is the market-anchored model's dict or None (D317),
+    `learned` the learned piece's dict or None (D319).
     `games` = [(key, home_id, away_id)]; `played_prev` = teams that play the day before.
     Each game sees only reports stamped REPORT_LAG_MIN before ITS OWN quote, so the
     model never knows more than the price it is compared with."""
@@ -446,7 +476,13 @@ def price_games(con, day: dt.date, games: list, quote_ts: dict, played_prev: set
     except Exception as ex:  # noqa: BLE001 -- side mark only; never stops the booked arm
         print(f"[EARLY] anchored mark not computed: {type(ex).__name__}: {str(ex)[:120]}")
         an = {}
-    return {k: v + (an.get(k),) for k, v in out.items()}
+    try:                                  # D319: learned piece, logged only
+        import learned_piece as lpm
+        lrn = lpm.price(con, SEASON, day, list(parts), outs, parts, played_prev)
+    except Exception as ex:  # noqa: BLE001 -- side arm only; never stops the booked arm
+        print(f"[EARLY] learned piece not computed: {type(ex).__name__}: {str(ex)[:120]}")
+        lrn = {}
+    return {k: v + (an.get(k), lrn.get(k)) for k, v in out.items()}
 
 
 def _teams():
@@ -456,8 +492,12 @@ def _teams():
 
 
 def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab, poll=None) -> list:
-    m, eo_h, eo_a, rts, m_wf, ab, tk, an = priced
+    m, eo_h, eo_a, rts, m_wf, ab, tk, an, lr = priced
     t = tank_choice(tk, books)
+    try:
+        lc = lp_choice(lr, books)
+    except Exception:  # noqa: BLE001 -- side arm only
+        lc = None
     w = choose(m_wf, books) if m_wf is not None else None
     try:
         ml = ml_choice(w, ml_quotes(poll, home_ab, away_ab, tip))
@@ -478,7 +518,10 @@ def _row(now, snap, ev, tip, books, c, priced, home_ab, away_ab, poll=None) -> l
                 [t["bucket"], t["side"], t["book"], t["taken_margin"], t["price"]] if t
                 else [None] * 5) + [rescaled_gap(m_wf, w["m_line"]) if w else None, fav_choice(w)] + (
                 [ml["bucket"], ml["book"], ml["price"], ml["med"], ml["n"]] if ml else [None] * 5) + (
-                [an["m"], an["blind_av"], an["mem"], an_push, an_flag] if an else [None] * 5)
+                [an["m"], an["blind_av"], an["mem"], an_push, an_flag] if an else [None] * 5) + (
+                [lr.get("dist"), lr.get("res"), lr.get("base"), lr.get("m"), lr.get("m_res"),
+                 lc["bucket"], lc["side"], lc["book"], lc["taken_margin"], lc["price"]]
+                if lc else [None] * 10)
 
 
 def scan(dry: bool = False) -> int:
@@ -552,7 +595,9 @@ def scan(dry: bool = False) -> int:
                      f" | underdog moneyline {r_[46]} {r_[24]} @{r_[48]:.2f} {r_[47]} "
                      f"(median {r_[49]:.2f}, k={r_[50]})")
                   + ("" if r_[51] is None else
-                     f" | anchored {r_[51]:+.1f} push {r_[54]:+.1f} {r_[55]}"))
+                     f" | anchored {r_[51]:+.1f} push {r_[54]:+.1f} {r_[55]}")
+                  + ("" if r_[59] is None else
+                     f" | learned {r_[59]:+.1f} (piece {r_[56]:+.2f}) -> {r_[61]} {r_[62]}"))
     con.close()
     if dry:
         print(f"[EARLY] DRY RUN: {len(rows)} games priced, "
@@ -570,7 +615,8 @@ def scan(dry: bool = False) -> int:
           + f", {sum(r[45] == 'F2' for r in rows)} in the favourite arm, "
             f"{sum(r[46] == 'M3' for r in rows)} in the underdog moneyline arm"
           + ("" if poll is not None else " (no fresh multi-book poll: no moneylines)")
-          + f"; agreement mark on {sum(r[55] is not None for r in rows)}")
+          + f"; agreement mark on {sum(r[55] is not None for r in rows)}"
+          + f"; learned arm on {sum(r[61] is not None for r in rows)}")
     return len(rows)
 
 
@@ -654,7 +700,7 @@ def settle() -> int:
         _ensure_cols(w)
         w.executemany("""UPDATE early_paper SET bucket='VOID', stake_units=0, pnl_units=0,
             wf_bucket=NULL, dz_bucket=NULL, abs_flag=NULL, tk_bucket=NULL, fv_bucket=NULL,
-            ml_bucket=NULL, an_flag=NULL, settled_ts=?,
+            ml_bucket=NULL, an_flag=NULL, lp_bucket=NULL, settled_ts=?,
             detail = detail || ' | void: not a regular-season game'
             WHERE game_date=? AND home=? AND away=?""", voids)
         w.close()
@@ -735,6 +781,12 @@ def report() -> None:
             WHERE an_flag IS NOT NULL AND bucket <> 'VOID'""").fetchall()
     except Exception:  # noqa: BLE001 -- columns not added yet
         anc = []
+    try:
+        lrn = con.execute("""SELECT lp_bucket, lp_side, lp_taken, lp_price, margin_actual, m_close,
+            lp_m, lp_m_res, lp_base, m_wf, m_line, wf_bucket, wf_side FROM early_paper
+            WHERE lp_bucket IS NOT NULL AND bucket <> 'VOID'""").fetchall()
+    except Exception:  # noqa: BLE001 -- columns not added yet
+        lrn = []
     con.close()
     print("EARLY VIEW (D265). PAPER. Primary read: line captured vs the close, in points.")
     print("Cover rate needs several seasons; do not judge the rule on it this year.")
@@ -760,6 +812,35 @@ def report() -> None:
     _report_fav(fav)
     _report_ml(mlr)
     _report_anchored(anc)
+    _report_learned(lrn)
+
+
+def _report_learned(lrn: list) -> None:
+    """LEARNED ARM (D319, amendment 9). Declared read, once, at the end of the regular season: mean
+    absolute error of lp_m against lp_base on the same games, then line captured on the L5 picks.
+    Logged only; interim figures decide nothing."""
+    if not lrn:
+        return
+    done = [r for r in lrn if r[4] is not None]
+    print(f"LEARNED ARM (D319, logged since 2027-01-01, never booked). {len(lrn)} games priced, "
+          f"{len(done)} settled")
+    if done:
+        def mae(i):
+            v = [abs(r[4] - r[i]) for r in done if r[i] is not None]
+            return sum(v) / len(v) if v else float("nan")
+        print(f"  mean absolute error on the settled games: line-up stack {mae(8):.2f}, with the piece "
+              f"taught by closing lines {mae(6):.2f}, taught by results {mae(7):.2f}; booked "
+              f"walk-forward arm {mae(9):.2f}; consensus line at pricing {mae(10):.2f}; close "
+              f"{mae(5):.2f}")
+    print(f"  {'bucket':8}{'games':>6}{'settled':>9}{'units':>8}{'CLVpts':>8}{'n':>4}{'same side as booked arm':>25}")
+    for b in ("L5", "L3", "L0"):
+        g = [r for r in lrn if r[0] == b]
+        x = [settle_one(r[1], r[2], r[3], 1.0, r[4], r[5]) for r in g if r[4] is not None]
+        cl = [v["clv_pts"] for v in x if v["clv_pts"] is not None]
+        same = sum(r[1] == r[12] for r in g)
+        print(f"  {b:8}{len(g):6}{sum(v['outcome'] == 1 for v in x):>6}-{sum(v['outcome'] == 0 for v in x):<2}"
+              f"{sum(v['pnl'] for v in x):+8.2f}{(sum(cl) / len(cl) if cl else float('nan')):+8.2f}{len(cl):4}"
+              f"{same:>18} of {len(g)}")
 
 
 def _report_anchored(anc: list) -> None:
@@ -958,6 +1039,11 @@ def replay(ds: str, db: str, out_dir: str) -> None:
                     ap_, af_ = an_mark(an, cw)
                     r = {**r, "an_m": an["m"], "an_bav": an["blind_av"], "an_mem": an["mem"],
                          "an_push": ap_, "an_flag": af_}
+                lq = lp_choice(priced[(h, a)][8], books)
+                if lq:
+                    rl = settle_one(lq["side"], lq["taken_margin"], lq["price"], 1.0, res[(h, a)], m_close)
+                    r = {**r, **{f"lp_{k}": v for k, v in priced[(h, a)][8].items()},
+                         **{f"lp_{k}": v for k, v in {**lq, **rl}.items()}}
                 mc = ml_choice(cw, ml_quotes(an_poll(snap), id2ab[h], id2ab[a], tip))
                 if mc:
                     rm = ml_settle(cw["side"], mc["price"], res[(h, a)],
